@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/hex"
 	"time"
 
 	nex "github.com/PretendoNetwork/nex-go"
@@ -24,7 +23,19 @@ func recommendedCourseSearchObject(err error, client *nex.Client, callID uint32,
 	rankingResult.MetaInfo.Size = 42516
 	rankingResult.MetaInfo.Name = "test"
 	rankingResult.MetaInfo.DataType = 6 // idk?
-	rankingResult.MetaInfo.MetaBinary, _ = hex.DecodeString("0000000100000000000004cc000000c00000268c000079fc00000001cb3881aadd9adac3eef1189f7a57f871")
+	rankingResult.MetaInfo.MetaBinary = []byte{
+		0x00, 0x00, 0x00, 0x01, // always 1
+		0x00, 0x00, 0x00, 0x00, // course theme
+		0x00, 0x00, 0x04, 0xcc, // length of compressed course data
+		0x00, 0x00, 0x00, 0xc0, // length of compressed course sub data
+		0x00, 0x00, 0x26, 0x8c, // length of compressed thumbnail0
+		0x00, 0x00, 0x79, 0xfc, // length of compressed thumbnail1
+		0x00, 0x00, 0x00, 0x01, // always 1
+		0xcb, 0x38, 0x81, 0xaa, // crc32 of compressed course data
+		0xdd, 0x9a, 0xda, 0xc3, // crc32 of compressed course sub data
+		0xee, 0xf1, 0x18, 0x9f, // crc32 of compressed thumbnail0
+		0x7a, 0x57, 0xf8, 0x71, // crc32 of compressed thumbnail1
+	}
 	rankingResult.MetaInfo.Permission = nexproto.NewDataStorePermission()
 	rankingResult.MetaInfo.Permission.Permission = 0 // idk?
 	rankingResult.MetaInfo.Permission.RecipientIds = []uint32{}
