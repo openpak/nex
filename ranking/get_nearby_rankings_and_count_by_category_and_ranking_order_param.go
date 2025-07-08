@@ -33,12 +33,12 @@ func GetNearbyRankingsAndCountByCategoryAndRankingOrderParam(pid types.PID, cate
 func initGetNearbyGlobalRankingsStmt() error {
 	stmt, err := Database.Prepare(`
 		WITH scores AS (
-		    WITH cat AS (
-		    	SELECT golf_scoring FROM ranking.categories WHERE category = $1
+			WITH cat AS (
+				SELECT golf_scoring FROM ranking.categories WHERE category = $1
 			)
-		    SELECT
-		        *,
-		        CASE WHEN $2 THEN
+			SELECT
+				*,
+				CASE WHEN $2 THEN
 					RANK() OVER (ORDER BY 
 						CASE WHEN cat.golf_scoring THEN ranking.scores.score END DESC,
 						CASE WHEN NOT cat.golf_scoring THEN ranking.scores.score END ASC
@@ -53,34 +53,35 @@ func initGetNearbyGlobalRankingsStmt() error {
 			WHERE
 				category = $1 AND
 				/* $3: GroupIndex; $4: GroupNum */
-				CASE WHEN $3 < 2 AND length(groups) >= 2 THEN get_byte(groups, $3) = $4 ELSE TRUE END 
+				CASE WHEN $3 < 2 AND length(groups) >= 2 THEN get_byte(groups, $3) = $4 ELSE TRUE END
 		), central_user AS (
-		    SELECT
-		        scores.ord,
-		        GREATEST(scores.ord - $6 / 2, 1) AS min_ord,
-		        LEAST(scores.ord + $6 / 2, (SELECT max(scores.ord) FROM scores)) AS max_ord
+			SELECT
+				scores.ord,
+				/* $6: LIMIT */
+				GREATEST(scores.ord - $6 / 2, 1) AS min_ord,
+				LEAST(scores.ord + $6 / 2, (SELECT max(scores.ord) FROM scores)) AS max_ord
 			FROM scores
 			WHERE owner_pid = $7
 		)
 		SELECT
-		    scores.unique_id,
-		    scores.owner_pid,
-		    scores.category,
-		    scores.groups,
-		    scores.score,
-		    scores.param,
-		    scores.update_date,
-		    COALESCE(ranking.common_data.data, ''::bytea),
-		    scores.ord,
-		    /* highly unfortunate */
+			scores.unique_id,
+			scores.owner_pid,
+			scores.category,
+			scores.groups,
+			scores.score,
+			scores.param,
+			scores.update_date,
+			COALESCE(ranking.common_data.data, ''::bytea),
+			scores.ord,
+			/* highly unfortunate */
 			COUNT(*) OVER () AS count
 		FROM central_user, scores
-		    LEFT OUTER JOIN ranking.common_data
+			LEFT OUTER JOIN ranking.common_data
 			ON scores.unique_id = ranking.common_data.unique_id
-		    AND scores.owner_pid = ranking.common_data.owner_pid
+			AND scores.owner_pid = ranking.common_data.owner_pid
 		WHERE
-		    scores.ord >= central_user.min_ord AND
-		    scores.ord <= central_user.max_ord
+			scores.ord >= central_user.min_ord AND
+			scores.ord <= central_user.max_ord
 		ORDER BY scores.ord
 		OFFSET $5
 		LIMIT $6
