@@ -30,7 +30,7 @@ func registerSecureServerNEXProtocols() {
 	rankingProtocol := ranking.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(rankingProtocol)
 	commonRankingProtocol := commonranking.NewCommonProtocol(rankingProtocol)
-	if err := scoreboard.Install(commonRankingProtocol, globals.Postgres, globals.GetUserFriendPids); err != nil {
+	if err := scoreboard.Install(commonRankingProtocol, globals.Postgres, globals.GetUserFriendPids, globals.CoreRankings); err != nil {
 		globals.Logger.Error(err.Error())
 	}
 }

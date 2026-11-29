@@ -6,6 +6,14 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.20.0 - 2026-11-29
+
+- Core-backed storage (prds#131 phase 8): wired all 11 `internal/scoreboard` ranking titles (`super-smash-bros-wiiu`, `pokken-tournament`,
+  `puyo-puyo-20th`, `tetris-axis`, `super-smash-bros-3ds`, `monster-hunter-4`, `monster-hunter-xx`, `monster-hunter-stories`,
+  `yo-kai-watch-2`, `ice-station-z`, `resident-evil-the-mercenaries-3d`) to `internal/coreranking` via `nexhost.ScoreboardRankings`.
+  Default behavior (`NEX_CORE_STORAGE` unset) is unchanged; setting `NEX_CORE_STORAGE=rankings` routes both NEX Ranking hooks and
+  `RANKINGS_ADDR` to the leaderboards/title-storage cores and fails fast if required core settings are missing. Ready for env-only flips.
+
 ## v1.19.13 - 2026-11-13
 
 - Minecraft Wii U (prds#177): a joiner's RequestProbeInitiationExt for a bridged host now does what it does for the world: the service

@@ -15,6 +15,7 @@ import (
 
 	nexhost "github.com/openpak/nex"
 	"github.com/openpak/nex/titles/super-smash-bros-3ds/database"
+	"github.com/openpak/nex/titles/super-smash-bros-3ds/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -37,7 +38,14 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_SSB3DS_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_SSB3DS_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	nexhost.ServeRankings(nexhost.ScoresRankings(database.Postgres, nil))
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
+		Key: "super-smash-bros-3ds", Name: "Super Smash Bros. for Nintendo 3DS", Network: "3ds", Kind: "score",
+	}, database.Postgres)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

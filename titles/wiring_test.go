@@ -32,6 +32,8 @@ var scoreboardTitles = []string{"tetris-axis", "puyo-puyo-20th", "pokken-tournam
 	"super-smash-bros-wiiu", "yo-kai-watch-2", "monster-hunter-4", "monster-hunter-stories", "monster-hunter-xx",
 	"ice-station-z", "resident-evil-the-mercenaries-3d"}
 
+var scoreboardWiiU = map[string]bool{"super-smash-bros-wiiu": true, "pokken-tournament": true}
+
 func read(t *testing.T, dir string) (title, all string) {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, "title.go"))
@@ -74,11 +76,21 @@ func TestSessionMetricsWired(t *testing.T) {
 func TestScoreboardTitlesPersistAndServe(t *testing.T) {
 	for _, d := range scoreboardTitles {
 		title, all := read(t, d)
-		if !strings.Contains(all, "scoreboard.Install(") {
-			t.Errorf("%s: Ranking has no scoreboard store", d)
+		ns := "3ds"
+		if scoreboardWiiU[d] {
+			ns = "wiiu"
 		}
-		if !strings.Contains(title, "nexhost.ServeRankings(nexhost.ScoresRankings(") {
-			t.Errorf("%s: rankings contract not served", d)
+		if !strings.Contains(all, "scoreboard.Install(") || !strings.Contains(all, "globals.CoreRankings)") {
+			t.Errorf("%s: Ranking does not pass globals.CoreRankings to scoreboard.Install", d)
+		}
+		if !strings.Contains(title, "nexhost.ScoreboardRankings(") {
+			t.Errorf("%s: title.go does not wire nexhost.ScoreboardRankings", d)
+		}
+		if !strings.Contains(title, `Key: "`+d+`"`) || !strings.Contains(title, `Network: "`+ns+`"`) {
+			t.Errorf("%s: CoreTitle missing Key %q or Network %q in title.go", d, d, ns)
+		}
+		if !strings.Contains(title, "nexhost.ServeRankings(rankingsSrc)") {
+			t.Errorf("%s: rankings contract not served from ScoreboardRankings", d)
 		}
 	}
 }

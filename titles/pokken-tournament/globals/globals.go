@@ -9,6 +9,7 @@ import (
 	datastore "github.com/PretendoNetwork/nex-protocols-common-go/v2/datastore"
 	"github.com/PretendoNetwork/plogger-go"
 	"github.com/minio/minio-go/v7"
+	"github.com/openpak/nex/internal/coreranking"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
@@ -30,3 +31,6 @@ var GRPCFriendsCommonMetadata metadata.MD
 var DatastoreCommon *datastore.CommonProtocol
 
 var PostgresDB *sql.DB
+
+// CoreRankings is set when NEX_CORE_STORAGE names "rankings": scores go to leaderboards.
+var CoreRankings *coreranking.Store

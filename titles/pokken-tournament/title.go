@@ -37,7 +37,14 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_POKKENTOURNAMENT_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_POKKENTOURNAMENT_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	nexhost.ServeRankings(nexhost.ScoresRankings(globals.PostgresDB, nil))
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
+		Key: "pokken-tournament", Name: "Pokken Tournament", Network: "wiiu", Kind: "score",
+	}, globals.PostgresDB)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

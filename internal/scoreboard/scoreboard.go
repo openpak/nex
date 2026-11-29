@@ -16,6 +16,7 @@ import (
 	commonranking "github.com/PretendoNetwork/nex-protocols-common-go/v2/ranking"
 	rankingtypes "github.com/PretendoNetwork/nex-protocols-go/v2/ranking/types"
 	"github.com/lib/pq"
+	"github.com/openpak/nex/internal/coreranking"
 )
 
 // Friends returns the friend pids of a player.
@@ -27,9 +28,15 @@ type Store struct {
 	Friends Friends
 }
 
-// Install creates the tables and sets every storage hook of the common ranking protocol.
-// friends may be nil (friend boards then hold only the player).
-func Install(p *commonranking.CommonProtocol, db *sql.DB, friends Friends) error {
+// Install sets every storage hook of the common ranking protocol. When core is non-nil
+// (NEX_CORE_STORAGE=rankings), the hooks use the core-backed store and local ranking.* tables
+// are not created; otherwise Install creates the local tables and wires the Postgres store.
+// friends may be nil (local friend boards then hold only the player).
+func Install(p *commonranking.CommonProtocol, db *sql.DB, friends Friends, core *coreranking.Store) error {
+	if core != nil {
+		core.Install(p)
+		return nil
+	}
 	s := &Store{DB: db, Friends: friends}
 	if err := s.InitTables(); err != nil {
 		return err

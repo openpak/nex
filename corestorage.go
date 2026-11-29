@@ -19,6 +19,7 @@ import (
 	"github.com/openpak/nex/internal/coremessaging"
 	"github.com/openpak/nex/internal/coreranking"
 	lbpb "github.com/openpak/nex/internal/leaderboardspb"
+	"github.com/openpak/nex/internal/rankingsapi"
 	tspb "github.com/openpak/nex/internal/titlestoragepb"
 )
 
@@ -95,6 +96,22 @@ func NewCoreRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store, e
 	}
 	s.StartDrain()
 	return s, nil
+}
+
+// ScoreboardRankings chooses the ranking backend for a title backed by internal/scoreboard.
+// When NEX_CORE_STORAGE names "rankings" it opens the core-backed store and returns it as both
+// the protocol store and the rankingsapi.Source; otherwise it returns nil and the local
+// ScoresRankings source over db. A missing core setting returns an error so the title refuses
+// to start.
+func ScoreboardRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store, rankingsapi.Source, error) {
+	if CoreStorage(CoreRankingsStore) {
+		s, err := NewCoreRankings(cfg, t, db)
+		if err != nil {
+			return nil, nil, fmt.Errorf("NEX_CORE_STORAGE=rankings: %w", err)
+		}
+		return s, s, nil
+	}
+	return nil, ScoresRankings(db, nil), nil
 }
 
 // coreConn dials a core gRPC service whose key travels as x-internal-key.

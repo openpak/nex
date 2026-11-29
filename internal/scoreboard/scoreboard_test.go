@@ -1,13 +1,24 @@
 package scoreboard
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
+	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/PretendoNetwork/nex-go/v2/types"
+	commonranking "github.com/PretendoNetwork/nex-protocols-common-go/v2/ranking"
+	ranking "github.com/PretendoNetwork/nex-protocols-go/v2/ranking"
 	rankingtypes "github.com/PretendoNetwork/nex-protocols-go/v2/ranking/types"
 	_ "github.com/lib/pq"
+	"google.golang.org/grpc"
+
+	"github.com/openpak/nex/internal/coreranking"
+	lbpb "github.com/openpak/nex/internal/leaderboardspb"
+	tspb "github.com/openpak/nex/internal/titlestoragepb"
 )
 
 // Set NEX_TEST_DSN to a scratch Postgres; the test drops and recreates schema ranking.
@@ -114,3 +125,119 @@ func TestQueriesBuild(t *testing.T) {
 		}
 	}
 }
+
+// recordingDriver records SQL Exec queries without needing a Postgres server, so Install's
+// local-mode wiring is exercised on every `go test` run.
+type recordingDriver struct {
+	execs *[]string
+}
+
+func (d *recordingDriver) Open(string) (driver.Conn, error) {
+	return &recordingConn{execs: d.execs}, nil
+}
+
+type recordingConn struct{ execs *[]string }
+
+func (c *recordingConn) Prepare(string) (driver.Stmt, error) { return nil, driver.ErrSkip }
+func (c *recordingConn) Close() error                        { return nil }
+func (c *recordingConn) Begin() (driver.Tx, error)           { return nil, driver.ErrSkip }
+func (c *recordingConn) ExecContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Result, error) {
+	*c.execs = append(*c.execs, q)
+	return driver.RowsAffected(0), nil
+}
+
+func TestInstallLocalMode(t *testing.T) {
+	var execs []string
+	db := sql.OpenDB(&recordingConnector{execs: &execs})
+	t.Cleanup(func() { db.Close() })
+
+	p := commonranking.NewCommonProtocol(ranking.NewProtocol())
+	if err := Install(p, db, nil, nil); err != nil {
+		t.Fatalf("Install local: %v", err)
+	}
+	if len(execs) == 0 || !strings.Contains(execs[0], "CREATE SCHEMA IF NOT EXISTS ranking") {
+		t.Fatalf("expected InitTables DDL in local mode, got %v", execs)
+	}
+	assertAllHooksSet(t, p)
+}
+
+type recordingConnector struct{ execs *[]string }
+
+func (c *recordingConnector) Connect(context.Context) (driver.Conn, error) {
+	return &recordingConn{execs: c.execs}, nil
+}
+func (c *recordingConnector) Driver() driver.Driver { return &recordingDriver{execs: c.execs} }
+
+type stubResolver struct{ acct string }
+
+func (r stubResolver) Account(context.Context, uint64) (string, error) { return r.acct, nil }
+func (r stubResolver) PID(context.Context, string) (uint64, error)     { return 100, nil }
+
+type stubLB struct {
+	lbpb.LeaderboardsClient
+	submitted []*lbpb.SubmitRequest
+}
+
+func (s *stubLB) Submit(_ context.Context, r *lbpb.SubmitRequest, _ ...grpc.CallOption) (*lbpb.SubmitResponse, error) {
+	s.submitted = append(s.submitted, r)
+	return &lbpb.SubmitResponse{Changed: true}, nil
+}
+
+type stubTS struct {
+	tspb.TitleStorageClient
+	puts []*tspb.PutObjectRequest
+}
+
+func (s *stubTS) PutObject(_ context.Context, r *tspb.PutObjectRequest, _ ...grpc.CallOption) (*tspb.ObjectResponse, error) {
+	s.puts = append(s.puts, r)
+	return &tspb.ObjectResponse{}, nil
+}
+
+func TestInstallCoreMode(t *testing.T) {
+	lb := &stubLB{}
+	ts := &stubTS{}
+	core := &coreranking.Store{
+		Cfg: coreranking.Config{Title: "tetris-axis", Name: "Tetris: Axis", Network: "3ds", Kind: "score"},
+		LB:  lb,
+		TS:  ts,
+		IDs: stubResolver{acct: "acct-1"},
+	}
+
+	// Local DB must not be touched when core is non-nil (nil DB proves InitTables is skipped).
+	p := commonranking.NewCommonProtocol(ranking.NewProtocol())
+	if err := Install(p, nil, nil, core); err != nil {
+		t.Fatalf("Install core: %v", err)
+	}
+	assertAllHooksSet(t, p)
+
+	d := rankingtypes.NewRankingScoreData()
+	d.Category, d.Score, d.OrderBy = 3, 4200, 1
+	if err := p.InsertRankingByPIDAndRankingScoreData(types.NewPID(100), d, types.NewUInt64(7)); err != nil {
+		t.Fatalf("core Insert via protocol hook: %v", err)
+	}
+	if len(lb.submitted) != 1 || lb.submitted[0].GetRef().GetTitle() != "tetris-axis" || lb.submitted[0].GetRef().GetNetwork() != "3ds" || lb.submitted[0].GetScore() != 4200 {
+		t.Fatalf("unexpected Submit calls: %+v", lb.submitted)
+	}
+	if err := p.UploadCommonData(types.NewPID(100), types.NewUInt64(7), types.NewBuffer([]byte("hi"))); err != nil {
+		t.Fatalf("core UploadCommonData via protocol hook: %v", err)
+	}
+	if len(ts.puts) != 1 || string(ts.puts[0].GetBody()) != "hi" || ts.puts[0].GetRef().GetTitle() != "tetris-axis" {
+		t.Fatalf("unexpected PutObject calls: %+v", ts.puts)
+	}
+}
+
+func assertAllHooksSet(t *testing.T, p *commonranking.CommonProtocol) {
+	t.Helper()
+	if p.InsertRankingByPIDAndRankingScoreData == nil ||
+		p.UploadCommonData == nil ||
+		p.GetCommonData == nil ||
+		p.GetRankingsAndCountByCategoryAndRankingOrderParam == nil ||
+		p.GetNearbyRankingsAndCountByCategoryAndRankingOrderParam == nil ||
+		p.GetFriendsRankingsAndCountByCategoryAndRankingOrderParam == nil ||
+		p.GetNearbyFriendsRankingsAndCountByCategoryAndRankingOrderParam == nil ||
+		p.GetOwnRankingByCategoryAndRankingOrderParam == nil {
+		t.Fatal("Install left one or more CommonProtocol ranking hooks unset")
+	}
+}
+
+var _ io.Closer = (*recordingConn)(nil)

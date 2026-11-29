@@ -31,8 +31,9 @@ NEX_CORE_STORAGE=rankings[,datastore][,messaging]   # per title container, defau
 
 A flag that is on with a setting missing **refuses to start** (`NEX_CORE_STORAGE=rankings: ...`):
 a title never silently keeps local tables while the operator thinks it is core-backed. All three
-are built: `rankings`, `datastore` (since nex v1.11.0, wired for Mario Kart 8 only) and `messaging`
-(since nex v1.12.0, chat v0.3.0, wired for Monster Hunter 4 only).
+are built: `rankings` (wired for Mario Kart 8 and all 11 `internal/scoreboard` titles), `datastore`
+(since nex v1.11.0, wired for Mario Kart 8 only) and `messaging` (since nex v1.12.0, chat v0.3.0,
+wired for Monster Hunter 4 only).
 
 ## Identity and cache
 
@@ -363,22 +364,19 @@ the bucket, and the title goes back to its (empty) local tables.
 
 ## Rollout order (rankings, after the pilot has been green for a day)
 
-Env-only flips (the title already uses `coreranking` after its wiring release):
+Env-only flips (the title already uses `coreranking` after its wiring release; Mario Kart 8 is
+flipped, and all 11 `internal/scoreboard` titles below are wired via `nexhost.ScoreboardRankings`
+and `scoreboard.Install` for both NEX Ranking hooks and `RANKINGS_ADDR`, ready for env flips in
+this order — Wii U before 3DS, titles with known players first):
 
 1. `mario-kart-8` (pilot, done)
-
-Need a one-line wiring release first (their Ranking hooks come from `internal/scoreboard`; one
-change makes `scoreboard.Install` take a `nexhost.CoreTitle` and pick the core when the flag is
-on), then each is an env change, in this order (Wii U before 3DS; titles with known players
-first):
-
-2. `super-smash-bros-wiiu` (wiiu)
-3. `pokken-tournament` (wiiu)
-4. `puyo-puyo-20th` (3ds)
-5. `tetris-axis` (3ds)
-6. `super-smash-bros-3ds` (3ds)
-7. `monster-hunter-4`, 8. `monster-hunter-xx`, 9. `monster-hunter-stories` (3ds)
-10. `yo-kai-watch-2` (3ds), 11. `ice-station-z` (3ds), 12. `resident-evil-the-mercenaries-3d` (3ds)
+2. `super-smash-bros-wiiu` (wiiu) — wired, env-only flip
+3. `pokken-tournament` (wiiu) — wired, env-only flip
+4. `puyo-puyo-20th` (3ds) — wired, env-only flip
+5. `tetris-axis` (3ds) — wired, env-only flip
+6. `super-smash-bros-3ds` (3ds) — wired, env-only flip
+7. `monster-hunter-4`, 8. `monster-hunter-xx`, 9. `monster-hunter-stories` (3ds) — wired, env-only flips
+10. `yo-kai-watch-2` (3ds), 11. `ice-station-z` (3ds), 12. `resident-evil-the-mercenaries-3d` (3ds) — wired, env-only flips
 
 Need their own adapter (their Ranking hooks are title code): `puyo-puyo-tetris`,
 `sonic-all-stars-racing-transformed-wiiu`, `terraria` (wiiu), `dr-luigi`, `miracle-cure`,

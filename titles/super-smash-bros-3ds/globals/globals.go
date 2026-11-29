@@ -5,6 +5,7 @@ import (
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/plogger-go"
 	"github.com/minio/minio-go/v7"
+	"github.com/openpak/nex/internal/coreranking"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
@@ -30,3 +31,6 @@ var MinIOClient *minio.Client
 var Presigner *S3Presigner
 
 var LocalAuthMode bool
+
+// CoreRankings is set when NEX_CORE_STORAGE names "rankings": scores go to leaderboards.
+var CoreRankings *coreranking.Store

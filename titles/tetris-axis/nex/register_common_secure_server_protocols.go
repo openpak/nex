@@ -58,7 +58,7 @@ func registerCommonSecureServerProtocols() {
 	rankingProtocol := ranking.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(rankingProtocol)
 	commonRankingProtocol := commonranking.NewCommonProtocol(rankingProtocol)
-	if err := scoreboard.Install(commonRankingProtocol, globals.Postgres, globals.GetUserFriendPIDs); err != nil {
+	if err := scoreboard.Install(commonRankingProtocol, globals.Postgres, globals.GetUserFriendPIDs, globals.CoreRankings); err != nil {
 		globals.Logger.Error(err.Error())
 	}
 
