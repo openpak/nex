@@ -82,22 +82,31 @@ type Server struct {
 	db            *sql.DB
 	matchmaking   *common_globals.MatchmakingManager
 	coreMessaging *coremessaging.Store
-	common        *ranking2Store
+	common        ranking2Common
 	rounds        *roundStore
 }
 
 // New opens the database and registers every protocol Super Mario Bros. 35 calls on the
 // host's secure endpoint. The caller still has to Run the host.
 func New(host *nexhost.Host, cfg Config) (*Server, error) {
+	coreTitle := nexhost.CoreTitle{
+		Key: "super-mario-bros-35", Name: "Super Mario Bros. 35", Network: "switch",
+	}
 	var coreMessaging *coremessaging.Store
 	if nexhost.CoreStorage(nexhost.CoreMessagingStore) {
 		var err error
-		coreMessaging, err = nexhost.NewCoreMessaging(host.Config, nexhost.CoreTitle{
-			Key: "super-mario-bros-35", Name: "Super Mario Bros. 35", Network: "switch",
-		})
+		coreMessaging, err = nexhost.NewCoreMessaging(host.Config, coreTitle)
 		if err != nil {
 			return nil, fmt.Errorf("NEX_CORE_STORAGE=messaging: %w", err)
 		}
+	}
+	var common ranking2Common
+	if nexhost.CoreStorage(nexhost.CoreRankingsStore) {
+		ts, ids, err := nexhost.NewCoreTitleStorage(host.Config, coreTitle)
+		if err != nil {
+			return nil, fmt.Errorf("NEX_CORE_STORAGE=rankings: %w", err)
+		}
+		common = &coreRanking2Store{title: coreTitle.Key, network: coreTitle.Network, ts: ts, ids: ids}
 	}
 
 	db, err := sql.Open("pgx", cfg.DatabaseURL)
@@ -112,10 +121,12 @@ func New(host *nexhost.Host, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("reach database: %w", err)
 	}
 
-	common, err := newRanking2Store(db)
-	if err != nil {
-		db.Close()
-		return nil, err
+	if common == nil {
+		common, err = newRanking2Store(db)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	s := &Server{
 		host:          host,

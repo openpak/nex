@@ -9,12 +9,15 @@
 package pikmin3
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/internal/rankingsapi"
 	"github.com/openpak/nex/titles/pikmin-3/database"
+	"github.com/openpak/nex/titles/pikmin-3/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -32,7 +35,18 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_PIKMIN3_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_PIKMIN3_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	nexhost.ServeRankings(Rankings{Store: database.Board})
+	var rankingsSrc rankingsapi.Source = Rankings{Store: database.Board}
+	if nexhost.CoreStorage(nexhost.CoreRankingsStore) {
+		s, err := nexhost.NewCoreRankings(cfg, nexhost.CoreTitle{
+			Key: "pikmin-3", Name: "Pikmin 3", Network: "wiiu", Kind: "score",
+		}, database.Postgres)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=rankings: %w", err)
+		}
+		globals.CoreRankings = s
+		rankingsSrc = s
+	}
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

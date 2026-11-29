@@ -100,11 +100,24 @@ ON CONFLICT (pid, unique_id) DO UPDATE SET user_name = $3, mii = $4, binary_data
 	}
 }
 
+func (r *ranking2Store) getCommon(pid, uniqueID uint64) (ranking2_types.Ranking2CommonData, bool, error) {
+	d, ok := r.get(pid, uniqueID)
+	return d, ok, nil
+}
+
+func (r *ranking2Store) putCommon(pid, uniqueID uint64, data ranking2_types.Ranking2CommonData) error {
+	r.put(pid, uniqueID, data)
+	return nil
+}
+
 func (s *Server) getCommonData(err error, packet nex.PacketInterface, callID uint32, _ ranking2_constants.Ranking2GetOptionFlags, principalID types.PID, nexUniqueID types.UInt64) (*nex.RMCMessage, *nex.Error) {
 	if err != nil {
 		return nil, nex.NewError(nex.ResultCodes.Ranking2.InvalidArgument, err.Error())
 	}
-	data, ok := s.common.get(uint64(principalID), uint64(nexUniqueID))
+	data, ok, storeErr := s.common.getCommon(uint64(principalID), uint64(nexUniqueID))
+	if storeErr != nil {
+		return nil, nex.NewError(nex.ResultCodes.Core.SystemError, storeErr.Error())
+	}
 	if !ok {
 		// The game's original server answers InvalidArgument for common data that was never put, and the
 		// game treats it as "this player has nothing yet" rather than as a failure.
@@ -117,7 +130,9 @@ func (s *Server) putCommonData(err error, packet nex.PacketInterface, callID uin
 	if err != nil {
 		return nil, nex.NewError(nex.ResultCodes.Ranking2.InvalidArgument, err.Error())
 	}
-	s.common.put(uint64(packet.Sender().PID()), uint64(nexUniqueID), commonData)
+	if storeErr := s.common.putCommon(uint64(packet.Sender().PID()), uint64(nexUniqueID), commonData); storeErr != nil {
+		return nil, nex.NewError(nex.ResultCodes.Core.SystemError, storeErr.Error())
+	}
 	return emptyResponse(packet, callID, ranking2.ProtocolID, ranking2.MethodPutCommonData), nil
 }
 

@@ -37,7 +37,14 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	nexhost.ServeRankings(nexhost.LegacyRankings(globals.Postgres, nil))
+	coreRankings, rankingsSrc, err := nexhost.LegacyCoreRankings(cfg, nexhost.CoreTitle{
+		Key: "dr-luigi", Name: "Dr. Luigi", Network: "wiiu", Kind: "score", Order: "desc",
+	}, globals.Postgres)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

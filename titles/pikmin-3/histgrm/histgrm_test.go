@@ -1,9 +1,12 @@
 package histgrm
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
+	lbpb "github.com/openpak/nex/internal/leaderboardspb"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -65,5 +68,63 @@ func TestAlreadyRegistered(t *testing.T) {
 		if got := alreadyRegistered(c.err); got != c.want {
 			t.Errorf("%v: got %v", c.err, got)
 		}
+	}
+}
+
+type fakeCoreLB struct {
+	lbpb.LeaderboardsClient
+	boards []*lbpb.Board
+	rows   map[string][]*lbpb.Entry
+}
+
+func (f *fakeCoreLB) ListBoards(_ context.Context, _ *lbpb.ListBoardsRequest, _ ...grpc.CallOption) (*lbpb.ListBoardsResponse, error) {
+	return &lbpb.ListBoardsResponse{Boards: f.boards}, nil
+}
+
+func (f *fakeCoreLB) Range(_ context.Context, r *lbpb.RangeRequest, _ ...grpc.CallOption) (*lbpb.RangeResponse, error) {
+	all := f.rows[r.GetRef().GetBoard()]
+	lo := int(r.GetStart() - 1)
+	if lo < 0 || lo >= len(all) {
+		return &lbpb.RangeResponse{Total: int64(len(all))}, nil
+	}
+	hi := lo + int(r.GetLimit())
+	if hi > len(all) {
+		hi = len(all)
+	}
+	return &lbpb.RangeResponse{Entries: all[lo:hi], Total: int64(len(all))}, nil
+}
+
+func TestGenerateFromCore(t *testing.T) {
+	// Include >100 entries on board 12 to exercise paging, plus a non-numeric and an empty board.
+	board12 := make([]*lbpb.Entry, 125)
+	for i := range board12 {
+		board12[i] = &lbpb.Entry{Score: int64((i + 1) * 10)}
+	}
+	lb := &fakeCoreLB{
+		boards: []*lbpb.Board{
+			{Id: "12"},
+			{Id: "non-numeric"},
+			{Id: "4"},
+			{Id: "9"},
+		},
+		rows: map[string][]*lbpb.Entry{
+			"12": board12,
+			"4":  {{Score: 100}, {Score: 200}},
+			"9":  nil,
+		},
+	}
+	data, n, err := GenerateFromCore(context.Background(), lb, "wiiu", "pikmin-3")
+	if err != nil {
+		t.Fatalf("GenerateFromCore: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("expected 2 populated numeric categories, got %d", n)
+	}
+	cats, err := Parse(data)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if len(cats) != 2 || cats[0].ID != 4 || cats[0].Total != 2 || cats[1].ID != 12 || cats[1].Total != 125 || cats[1].Min != 10 || cats[1].Max != 1250 {
+		t.Fatalf("unexpected parsed categories: %+v", cats)
 	}
 }

@@ -95,11 +95,11 @@ func NewCoreRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store, e
 	return s, nil
 }
 
-// ScoreboardRankings chooses the ranking backend for a title backed by internal/scoreboard.
-// When NEX_CORE_STORAGE names "rankings" it opens the core-backed store and returns it as both
-// the protocol store and the rankingsapi.Source; otherwise it returns nil and the local
-// ScoresRankings source over db. A missing core setting returns an error so the title refuses
-// to start.
+// ScoreboardRankings chooses the ranking backend for a title backed by internal/scoreboard
+// (or the identical ranking.scores/ranking.categories schema). When NEX_CORE_STORAGE names
+// "rankings" it opens the core-backed store and returns it as both the protocol store and the
+// rankingsapi.Source; otherwise it returns nil and the local ScoresRankings source over db.
+// A missing core setting returns an error so the title refuses to start.
 func ScoreboardRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store, rankingsapi.Source, error) {
 	if CoreStorage(CoreRankingsStore) {
 		s, err := NewCoreRankings(cfg, t, db)
@@ -109,6 +109,57 @@ func ScoreboardRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store
 		return s, s, nil
 	}
 	return nil, ScoresRankings(db, nil), nil
+}
+
+// LegacyCoreRankings chooses the ranking backend for a title backed locally by the legacy
+// rankings table (Dr. Luigi, Dr. Mario: Miracle Cure). When NEX_CORE_STORAGE names "rankings"
+// it opens the core-backed store and returns it as both the protocol store and the
+// rankingsapi.Source; otherwise it returns nil and LegacyRankings(db, nil).
+func LegacyCoreRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store, rankingsapi.Source, error) {
+	if CoreStorage(CoreRankingsStore) {
+		s, err := NewCoreRankings(cfg, t, db)
+		if err != nil {
+			return nil, nil, fmt.Errorf("NEX_CORE_STORAGE=rankings: %w", err)
+		}
+		return s, s, nil
+	}
+	return nil, LegacyRankings(db, nil), nil
+}
+
+// NewCoreLeaderboardsClient dials the leaderboards core service using NEX_LEADERBOARDS_ADDR
+// and NEX_LEADERBOARDS_KEY (or LEADERBOARDS_INTERNAL_KEY). Intended for read-only jobs such
+// as pikmin-3-histgrm when NEX_CORE_STORAGE names "rankings".
+func NewCoreLeaderboardsClient() (lbpb.LeaderboardsClient, *grpc.ClientConn, error) {
+	conn, err := coreConn("NEX_LEADERBOARDS_ADDR", "NEX_LEADERBOARDS_KEY", "LEADERBOARDS_INTERNAL_KEY")
+	if err != nil {
+		return nil, nil, err
+	}
+	return lbpb.NewLeaderboardsClient(conn), conn, nil
+}
+
+// NewCoreTitleStorage dials title-storage and the PID <-> account resolver for a title that
+// stores only common data in title-storage (such as Ranking2 common data for Super Mario
+// Bros. 35, which has no leaderboard). Missing settings return an error.
+func NewCoreTitleStorage(cfg Config, t CoreTitle) (tspb.TitleStorageClient, coreid.Resolver, error) {
+	tsConn, err := coreConn("NEX_TITLE_STORAGE_ADDR", "NEX_TITLE_STORAGE_KEY", "TITLE_STORAGE_INTERNAL_KEY")
+	if err != nil {
+		return nil, nil, err
+	}
+	res, err := coreResolver(cfg, "core rankings", t.Network)
+	if err != nil {
+		return nil, nil, err
+	}
+	ts := tspb.NewTitleStorageClient(tsConn)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := ts.MapTitle(ctx, &tspb.MapTitleRequest{Title: t.Key, Name: t.Name, Network: t.Network, NativeId: t.Key}); err != nil {
+		log.Printf("[%s] core title-storage: MapTitle: %v", t.Key, err)
+	} else if _, err := ts.UpsertTitle(ctx, &tspb.UpsertTitleRequest{Title: t.Key, Name: t.Name, CrossNetwork: tspb.Tristate_TRISTATE_FALSE}); err != nil {
+		log.Printf("[%s] core title-storage: UpsertTitle: %v", t.Key, err)
+	} else {
+		log.Printf("[%s] core rankings common data on: title-storage, network %s", t.Key, t.Network)
+	}
+	return ts, &coreid.Cache{L: res}, nil
 }
 
 // coreConn dials a core gRPC service whose key travels as x-internal-key.

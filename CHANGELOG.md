@@ -6,6 +6,22 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.22.0 - 2026-11-29
+
+- Core-backed storage (prds#131 phase 8): wired the remaining custom-ranking titles that map cleanly onto `openpak-leaderboards`
+  and `openpak-title-storage` behind `NEX_CORE_STORAGE=rankings` (default off; missing core settings fail fast at startup):
+  - `puyo-puyo-tetris`, `sonic-all-stars-racing-transformed-wiiu`, `terraria` (Wii U): wired via `nexhost.ScoreboardRankings` onto
+    `internal/coreranking` for both NEX Ranking (0x70) and `RANKINGS_ADDR`.
+  - `dr-luigi` (Wii U) and `miracle-cure` (3DS): wired via `nexhost.LegacyCoreRankings` (`Order: "desc"`) onto `internal/coreranking`
+    and `RANKINGS_ADDR`, preserving the zero-score upload no-op guard.
+  - `pikmin-3` (Wii U): wired onto `internal/coreranking` and `RANKINGS_ADDR` (preserving `UploadScore` logging), plus `pikmin-3-histgrm`
+    now reads scores from `openpak-leaderboards` via `GenerateFromCore` when `NEX_CORE_STORAGE=rankings` is set.
+  - `super-mario-bros-35` (Switch, Ranking2 0x7A): wired Ranking2 common data (`GetCommonData`/`PutCommonData`, the title's only
+    persistent Ranking2 state) onto `openpak-title-storage` (`ranking2_common`) via `nexhost.NewCoreTitleStorage` and Switch `Links`
+    identity resolution.
+  - Skipped `splatoon` Splatfest competition rankings and `mario-kart-8` tournament scores (both require cross-upload/cross-season
+    `SUM` aggregates and local foreign-key/match-log semantics not present in `leaderboards` gRPC without core changes).
+
 ## v1.21.0 - 2026-11-29
 
 - Core-backed storage (prds#131 phase 8): wired the remaining common Messaging and DataStore titles in `nex` so they are ready for

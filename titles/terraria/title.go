@@ -42,7 +42,14 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_TERRARIA_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
 	startCoreMirror(cfg)
-	nexhost.ServeRankings(nexhost.ScoresRankings(globals.Postgres, nil))
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
+		Key: "terraria", Name: "Terraria", Network: "wiiu", Kind: "score",
+	}, globals.Postgres)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

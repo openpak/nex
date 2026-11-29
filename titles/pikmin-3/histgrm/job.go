@@ -9,11 +9,14 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	boss "github.com/PretendoNetwork/grpc/go/boss/v2"
 	_ "github.com/lib/pq"
+	nexhost "github.com/openpak/nex"
+	lbpb "github.com/openpak/nex/internal/leaderboardspb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -67,6 +70,51 @@ func Generate(db *sql.DB) ([]byte, int, error) {
 	cats := make([]Category, 0, len(by))
 	for id, scores := range by {
 		cats = append(cats, Distribute(id, scores))
+	}
+	return Build(cats), len(cats), nil
+}
+
+// GenerateFromCore reads every numeric board of title from the leaderboards core service
+// and builds the histogram file.
+func GenerateFromCore(ctx context.Context, lb lbpb.LeaderboardsClient, network, title string) ([]byte, int, error) {
+	boards, err := lb.ListBoards(ctx, &lbpb.ListBoardsRequest{Network: network, Title: title})
+	if status.Code(err) == codes.NotFound {
+		return Build(nil), 0, nil
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	var cats []Category
+	for _, b := range boards.GetBoards() {
+		id, err := strconv.ParseUint(b.GetId(), 10, 32)
+		if err != nil {
+			continue
+		}
+		var scores []uint32
+		ref := &lbpb.BoardRef{Network: network, Title: title, Board: b.GetId()}
+		for start := int64(1); ; {
+			r, err := lb.Range(ctx, &lbpb.RangeRequest{Ref: ref, Start: start, Limit: 100})
+			if status.Code(err) == codes.NotFound {
+				break
+			}
+			if err != nil {
+				return nil, 0, err
+			}
+			es := r.GetEntries()
+			if len(es) == 0 {
+				break
+			}
+			for _, e := range es {
+				scores = append(scores, uint32(e.GetScore()))
+			}
+			start += int64(len(es))
+			if start > r.GetTotal() {
+				break
+			}
+		}
+		if len(scores) > 0 {
+			cats = append(cats, Distribute(uint32(id), scores))
+		}
 	}
 	return Build(cats), len(cats), nil
 }
@@ -128,18 +176,34 @@ func Run(args []string) error {
 		return nil
 	}
 
-	dsn := env("PN_PIKMIN3_POSTGRES_URI", os.Getenv("NEX_DATABASE_URL"))
-	if dsn == "" {
-		return errors.New("missing PN_PIKMIN3_POSTGRES_URI / NEX_DATABASE_URL")
-	}
-	db, err := sql.Open("postgres", dsn)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	data, n, err := Generate(db)
-	if err != nil {
-		return err
+	var (
+		data []byte
+		n    int
+	)
+	if nexhost.CoreStorage(nexhost.CoreRankingsStore) {
+		lb, lbConn, err := nexhost.NewCoreLeaderboardsClient()
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=rankings: %w", err)
+		}
+		defer lbConn.Close()
+		data, n, err = GenerateFromCore(ctx, lb, "wiiu", "pikmin-3")
+		if err != nil {
+			return err
+		}
+	} else {
+		dsn := env("PN_PIKMIN3_POSTGRES_URI", os.Getenv("NEX_DATABASE_URL"))
+		if dsn == "" {
+			return errors.New("missing PN_PIKMIN3_POSTGRES_URI / NEX_DATABASE_URL")
+		}
+		db, err := sql.Open("postgres", dsn)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		data, n, err = Generate(db)
+		if err != nil {
+			return err
+		}
 	}
 	if n == 0 {
 		log.Print("no scores yet, nothing to publish")

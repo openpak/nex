@@ -389,3 +389,144 @@ func TestCoreMessagingAndDataStoreEndToEnd(t *testing.T) {
 		t.Fatalf("mhgu datastore registration mismatch: mapped=%+v", ts.mapped)
 	}
 }
+
+func TestLegacyCoreRankingsDefaultAndRefusesMissing(t *testing.T) {
+	for _, v := range []string{
+		"NEX_CORE_STORAGE", "NEX_LEADERBOARDS_ADDR", "NEX_LEADERBOARDS_KEY", "LEADERBOARDS_INTERNAL_KEY",
+		"NEX_TITLE_STORAGE_ADDR", "NEX_TITLE_STORAGE_KEY", "TITLE_STORAGE_INTERNAL_KEY",
+	} {
+		t.Setenv(v, "")
+	}
+	title := CoreTitle{Key: "dr-luigi", Name: "Dr. Luigi", Network: "wiiu", Kind: "score", Order: "desc"}
+	core, src, err := LegacyCoreRankings(Config{}, title, nil)
+	if err != nil || core != nil {
+		t.Fatalf("default mode should stay local: core=%v err=%v", core, err)
+	}
+	if _, ok := src.(SQLRankings); !ok {
+		t.Fatalf("expected SQLRankings in default mode, got %T", src)
+	}
+
+	t.Setenv("NEX_CORE_STORAGE", "rankings")
+	if _, _, err := LegacyCoreRankings(Config{}, title, nil); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=rankings:") || !strings.Contains(err.Error(), "NEX_LEADERBOARDS_ADDR") {
+		t.Fatalf("want missing leaderboards error, got %v", err)
+	}
+	t.Setenv("NEX_LEADERBOARDS_ADDR", "127.0.0.1:1")
+	t.Setenv("LEADERBOARDS_INTERNAL_KEY", "k")
+	if _, _, err := LegacyCoreRankings(Config{}, title, nil); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=rankings:") || !strings.Contains(err.Error(), "NEX_TITLE_STORAGE_ADDR") {
+		t.Fatalf("want missing title-storage error, got %v", err)
+	}
+	t.Setenv("NEX_TITLE_STORAGE_ADDR", "127.0.0.1:1")
+	t.Setenv("TITLE_STORAGE_INTERNAL_KEY", "k")
+	if _, _, err := LegacyCoreRankings(Config{}, title, nil); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=rankings:") || !strings.Contains(err.Error(), "NEX_ACCOUNT_GRPC_ADDR") {
+		t.Fatalf("want missing nn-account error, got %v", err)
+	}
+}
+
+func TestLegacyCoreRankingsEndToEnd(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	lb := &fakeCoreLBServer{}
+	ts := &fakeCoreTSServer{}
+	lbpb.RegisterLeaderboardsServer(srv, lb)
+	tspb.RegisterTitleStorageServer(srv, ts)
+	respb.RegisterResolutionServer(srv, fakeResServer{})
+	go srv.Serve(lis)
+	t.Cleanup(srv.Stop)
+
+	addr := lis.Addr().String()
+	t.Setenv("NEX_CORE_STORAGE", "rankings")
+	t.Setenv("NEX_LEADERBOARDS_ADDR", addr)
+	t.Setenv("NEX_LEADERBOARDS_KEY", "lb-secret")
+	t.Setenv("NEX_TITLE_STORAGE_ADDR", addr)
+	t.Setenv("NEX_TITLE_STORAGE_KEY", "ts-secret")
+
+	title := CoreTitle{Key: "miracle-cure", Name: "Dr. Mario: Miracle Cure", Network: "3ds", Kind: "score", Order: "desc"}
+	core, src, err := LegacyCoreRankings(Config{AccountGRPCAddr: addr, AccountGRPCKey: "acct-key"}, title, nil)
+	if err != nil {
+		t.Fatalf("LegacyCoreRankings core mode: %v", err)
+	}
+	if core == nil || src != core {
+		t.Fatalf("expected core store as rankingsapi.Source: core=%v src=%T", core, src)
+	}
+	if lb.mapped.GetTitle() != "miracle-cure" || lb.mapped.GetNetwork() != "3ds" {
+		t.Fatalf("unexpected MapTitle: %+v", lb.mapped)
+	}
+	d := rankingtypes.NewRankingScoreData()
+	d.Category, d.Score = 1, 777
+	if err := core.Insert(types.NewPID(555), d, types.NewUInt64(9)); err != nil {
+		t.Fatalf("Insert: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	rankingsapi.Handler(RankingsNetwork, src).ServeHTTP(rec, httptest.NewRequest("GET", "/internal/rankings/boards/1", nil))
+	if rec.Code != 200 {
+		t.Fatalf("rankingsapi status %d: %s", rec.Code, rec.Body.String())
+	}
+	var page rankingsapi.Page
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Rows) != 1 || page.Rows[0].Score != 777 || page.Rows[0].AccountID != "acct-3ds" {
+		t.Fatalf("unexpected page: %+v", page)
+	}
+}
+
+func TestNewCoreLeaderboardsClientAndTitleStorage(t *testing.T) {
+	for _, v := range []string{
+		"NEX_LEADERBOARDS_ADDR", "NEX_LEADERBOARDS_KEY", "LEADERBOARDS_INTERNAL_KEY",
+		"NEX_TITLE_STORAGE_ADDR", "NEX_TITLE_STORAGE_KEY", "TITLE_STORAGE_INTERNAL_KEY",
+		"NEX_CORE_ADDR", "ACCOUNT_GRPC_ADDR", "NEX_CORE_KEY", "ACCOUNT_INTERNAL_KEY",
+	} {
+		t.Setenv(v, "")
+	}
+	if _, _, err := NewCoreLeaderboardsClient(); err == nil || !strings.Contains(err.Error(), "NEX_LEADERBOARDS_ADDR") {
+		t.Fatalf("want missing NEX_LEADERBOARDS_ADDR error, got %v", err)
+	}
+	if _, _, err := NewCoreTitleStorage(Config{}, CoreTitle{Key: "super-mario-bros-35", Network: "switch"}); err == nil || !strings.Contains(err.Error(), "NEX_TITLE_STORAGE_ADDR") {
+		t.Fatalf("want missing NEX_TITLE_STORAGE_ADDR error, got %v", err)
+	}
+	t.Setenv("NEX_TITLE_STORAGE_ADDR", "127.0.0.1:1")
+	t.Setenv("TITLE_STORAGE_INTERNAL_KEY", "k")
+	if _, _, err := NewCoreTitleStorage(Config{}, CoreTitle{Key: "super-mario-bros-35", Network: "switch"}); err == nil || !strings.Contains(err.Error(), "NEX_CORE_ADDR") {
+		t.Fatalf("want missing Switch NEX_CORE_ADDR error, got %v", err)
+	}
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	ts := &fakeCoreTSServer{}
+	links := &fakeCoreLinksServer{bySubject: map[string]string{"switch:0000000100000042": "acct-smb35"}}
+	tspb.RegisterTitleStorageServer(srv, ts)
+	accountv1.RegisterLinksServer(srv, links)
+	go srv.Serve(lis)
+	t.Cleanup(srv.Stop)
+
+	addr := lis.Addr().String()
+	t.Setenv("NEX_LEADERBOARDS_ADDR", addr)
+	t.Setenv("LEADERBOARDS_INTERNAL_KEY", "lb-k")
+	lb, conn, err := NewCoreLeaderboardsClient()
+	if err != nil || lb == nil || conn == nil {
+		t.Fatalf("NewCoreLeaderboardsClient: lb=%v conn=%v err=%v", lb, conn, err)
+	}
+	conn.Close()
+
+	t.Setenv("NEX_TITLE_STORAGE_ADDR", addr)
+	t.Setenv("TITLE_STORAGE_INTERNAL_KEY", "ts-k")
+	t.Setenv("NEX_CORE_ADDR", addr)
+	t.Setenv("ACCOUNT_INTERNAL_KEY", "acct-k")
+	client, ids, err := NewCoreTitleStorage(Config{}, CoreTitle{Key: "super-mario-bros-35", Name: "Super Mario Bros. 35", Network: "switch"})
+	if err != nil || client == nil || ids == nil {
+		t.Fatalf("NewCoreTitleStorage: client=%v ids=%v err=%v", client, ids, err)
+	}
+	if ts.mapped.GetTitle() != "super-mario-bros-35" || ts.mapped.GetNetwork() != "switch" || ts.upserted.GetCrossNetwork() != tspb.Tristate_TRISTATE_FALSE {
+		t.Fatalf("title-storage registration mismatch: mapped=%+v upserted=%+v", ts.mapped, ts.upserted)
+	}
+	acct, err := ids.Account(context.Background(), 0x0000000100000042)
+	if err != nil || acct != "acct-smb35" {
+		t.Fatalf("Switch PID resolve: acct=%q err=%v", acct, err)
+	}
+}

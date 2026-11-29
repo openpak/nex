@@ -37,7 +37,14 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_SASRTWIIU_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_SASRTWIIU_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	nexhost.ServeRankings(nexhost.ScoresRankings(globals.Postgres, nil))
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
+		Key: "sonic-all-stars-racing-transformed-wiiu", Name: "Sonic & All-Stars Racing Transformed", Network: "wiiu", Kind: "score",
+	}, globals.Postgres)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

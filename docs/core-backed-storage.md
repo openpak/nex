@@ -32,11 +32,11 @@ NEX_CORE_STORAGE=rankings[,datastore][,messaging]   # per title container, defau
 
 A flag that is on with a setting missing **refuses to start** (`NEX_CORE_STORAGE=rankings: ...`):
 a title never silently keeps local tables while the operator thinks it is core-backed. All three
-are built and wired: `rankings` (Mario Kart 8 flipped, plus all 11 `internal/scoreboard` titles
-wired for env-only flips), `datastore` (since nex v1.11.0; Mario Kart 8 flipped, plus 6 common
-DataStore titles wired for env-only flips), and `messaging` (since nex v1.12.0, chat v0.3.0;
-Monster Hunter 4 flipped, plus all 10 remaining Messaging / MessageDelivery titles wired for
-env-only flips).
+are built and wired: `rankings` (Mario Kart 8 + all 11 `internal/scoreboard` titles + 7 custom-ranking
+titles: `puyo-puyo-tetris`, `sonic-all-stars-racing-transformed-wiiu`, `terraria`, `dr-luigi`,
+`miracle-cure`, `pikmin-3`, and `super-mario-bros-35` Ranking2 common data), `datastore` (since nex
+v1.11.0; Mario Kart 8 + 6 common DataStore titles), and `messaging` (since nex v1.12.0, chat v0.3.0;
+Monster Hunter 4 + all 10 remaining Messaging / MessageDelivery titles).
 
 ## Identity and cache
 
@@ -382,6 +382,17 @@ this order — Wii U before 3DS, titles with known players first):
 7. `monster-hunter-4`, 8. `monster-hunter-xx`, 9. `monster-hunter-stories` (3ds) — wired, env-only flips
 10. `yo-kai-watch-2` (3ds), 11. `ice-station-z` (3ds), 12. `resident-evil-the-mercenaries-3d` (3ds) — wired, env-only flips
 
-Need their own adapter (their Ranking hooks are title code): `puyo-puyo-tetris`,
-`sonic-all-stars-racing-transformed-wiiu`, `terraria` (wiiu), `dr-luigi`, `miracle-cure`,
-`pikmin-3`, Splatoon fest scores, Mario Kart 8 tournaments, Super Mario Bros. 35 (Ranking2).
+Custom-ranking titles wired for env-only flips (nex v1.22.0):
+
+13. `puyo-puyo-tetris` (wiiu) — `nexhost.ScoreboardRankings` -> `coreranking.Store` + `RANKINGS_ADDR`
+14. `sonic-all-stars-racing-transformed-wiiu` (wiiu) — `nexhost.ScoreboardRankings` -> `coreranking.Store` + `RANKINGS_ADDR`
+15. `terraria` (wiiu) — `nexhost.ScoreboardRankings` -> `coreranking.Store` + `RANKINGS_ADDR`
+16. `dr-luigi` (wiiu) — `nexhost.LegacyCoreRankings` (`Order: "desc"`) -> `coreranking.Store` (preserving the zero-score upload no-op) + `RANKINGS_ADDR`
+17. `miracle-cure` (3ds) — `nexhost.LegacyCoreRankings` (`Order: "desc"`) -> `coreranking.Store` (preserving the zero-score upload no-op) + `RANKINGS_ADDR`
+18. `pikmin-3` (wiiu) — `nexhost.NewCoreRankings` -> `coreranking.Store` (preserving `UploadScore` logging) + `RANKINGS_ADDR` + `pikmin-3-histgrm` job reads from `openpak-leaderboards` when `NEX_CORE_STORAGE=rankings`
+19. `super-mario-bros-35` (switch, Ranking2 0x7A) — `nexhost.NewCoreTitleStorage` (`openpak-title-storage`, collection `ranking2_common`, Switch `Links` identity resolution); SMB35 has no server-side leaderboard (`GetRanking` is always empty), so `title-storage` covers its entire Ranking2 state
+
+Skipped (do not fit the existing `leaderboards` gRPC API without core schema/RPC changes):
+
+- **Splatoon** Splatfest scores (`ranking_splatoon.results` + `ranking_splatoon.user_scores`, Ranking 0x10/0x12): requires per-team match-log `SUM(team_score)` across all uploads (`TeamWins`), `AppData` up to 4096 B (exceeds `leaderboards`'s `MaxInfo=4096` once PID/header bytes are added), and updating `team_id`/`app_data` on non-best scores; `leaderboards` has no `SUM` aggregate RPC.
+- **Mario Kart 8 tournaments** (`mk8.tournaments` + `mk8.tournament_scores`, MatchmakeExtension 36-41 + Ranking 14-16; MK8 time-trial rankings are already flipped): `mk8.tournament_scores` has a cascading FK on local `mk8.tournaments`, and `GetCompetitionInfo` / `GetCompetitionRankingScore` require per-team `SUM(score)` both per season and across all seasons plus cross-season `COUNT(DISTINCT pid)` for `total_participants`, none of which `leaderboards` supports without full multi-board scans.

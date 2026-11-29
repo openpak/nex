@@ -187,6 +187,52 @@ func TestCoreDataStoreTitlesWired(t *testing.T) {
 	}
 }
 
+// Custom-ranking titles wired for NEX_CORE_STORAGE=rankings (beyond the 11 scoreboard titles
+// and mario-kart-8).
+var customCoreRankingsTitles = map[string]string{
+	"puyo-puyo-tetris":                        "wiiu",
+	"sonic-all-stars-racing-transformed-wiiu": "wiiu",
+	"terraria":                                "wiiu",
+	"dr-luigi":                                "wiiu",
+	"miracle-cure":                            "3ds",
+	"pikmin-3":                                "wiiu",
+	"super-mario-bros-35":                     "switch",
+}
+
+func TestCustomCoreRankingsTitlesWired(t *testing.T) {
+	for d, ns := range customCoreRankingsTitles {
+		all := readAllGo(t, d)
+		if !strings.Contains(all, `Key: "`+d+`"`) || !strings.Contains(all, `Network: "`+ns+`"`) {
+			t.Errorf("%s: CoreTitle missing Key %q or Network %q", d, d, ns)
+		}
+		if d == "super-mario-bros-35" {
+			for _, want := range []string{
+				"nexhost.CoreStorage(nexhost.CoreRankingsStore)",
+				"nexhost.NewCoreTitleStorage(",
+				"NEX_CORE_STORAGE=rankings:",
+				"coreRanking2Store",
+			} {
+				if !strings.Contains(all, want) {
+					t.Errorf("%s: missing %q for core ranking2 wiring", d, want)
+				}
+			}
+			continue
+		}
+		if !strings.Contains(all, "globals.CoreRankings") || !strings.Contains(all, ".Install(") {
+			t.Errorf("%s: missing globals.CoreRankings Install wiring", d)
+		}
+		if !strings.Contains(all, "nexhost.ServeRankings(rankingsSrc)") {
+			t.Errorf("%s: rankings contract not served from rankingsSrc", d)
+		}
+		hasHelper := strings.Contains(all, "nexhost.ScoreboardRankings(") ||
+			strings.Contains(all, "nexhost.LegacyCoreRankings(") ||
+			strings.Contains(all, "nexhost.NewCoreRankings(")
+		if !hasHelper {
+			t.Errorf("%s: missing core rankings constructor call", d)
+		}
+	}
+}
+
 func TestHostTitlesFailFastOnMissingCoreSettings(t *testing.T) {
 	for _, v := range []string{
 		"NEX_CHAT_ADDR", "NEX_CHAT_KEY", "CHAT_INTERNAL_KEY",
@@ -199,6 +245,10 @@ func TestHostTitlesFailFastOnMissingCoreSettings(t *testing.T) {
 	t.Setenv("NEX_CORE_STORAGE", "messaging")
 	if _, err := smb35.New(host, smb35.Config{DatabaseURL: "postgres://unused"}); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=messaging:") {
 		t.Fatalf("smb35: expected fail-fast messaging error, got %v", err)
+	}
+	t.Setenv("NEX_CORE_STORAGE", "rankings")
+	if _, err := smb35.New(host, smb35.Config{DatabaseURL: "postgres://unused"}); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=rankings:") {
+		t.Fatalf("smb35: expected fail-fast rankings error, got %v", err)
 	}
 	// MHGU needs Auth/Secure endpoints only for KerberosTicketVersion before core checks.
 	cfg := mhgu.Title.Config()
@@ -214,6 +264,7 @@ func TestHostTitlesFailFastOnMissingCoreSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("NEX_CORE_STORAGE", "messaging")
 	if err := mhgu.Register(h); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=messaging:") {
 		t.Fatalf("mhgu messaging: expected fail-fast error, got %v", err)
 	}

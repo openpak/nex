@@ -15,6 +15,7 @@ import (
 
 	nexhost "github.com/openpak/nex"
 	"github.com/openpak/nex/titles/miracle-cure/database"
+	"github.com/openpak/nex/titles/miracle-cure/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -32,7 +33,14 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	nexhost.ServeRankings(nexhost.LegacyRankings(database.Postgres, nil))
+	coreRankings, rankingsSrc, err := nexhost.LegacyCoreRankings(cfg, nexhost.CoreTitle{
+		Key: "miracle-cure", Name: "Dr. Mario: Miracle Cure", Network: "3ds", Kind: "score", Order: "desc",
+	}, database.Postgres)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }

@@ -56,10 +56,14 @@ func registerCommonSecureServerProtocols() {
 	rankingProtocol := ranking.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(rankingProtocol)
 	commonRankingProtocol := commonranking.NewCommonProtocol(rankingProtocol)
-	megaranking.Database = globals.Postgres
-	err := megaranking.NewRankingProtocol(commonRankingProtocol)
-	if err != nil {
-		globals.Logger.Error(err.Error())
+	if globals.CoreRankings != nil {
+		globals.CoreRankings.Install(commonRankingProtocol)
+	} else {
+		megaranking.Database = globals.Postgres
+		err := megaranking.NewRankingProtocol(commonRankingProtocol)
+		if err != nil {
+			globals.Logger.Error(err.Error())
+		}
 	}
 
 	utilityProtocol := utility.NewProtocol()

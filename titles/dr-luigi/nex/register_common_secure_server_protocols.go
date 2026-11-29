@@ -1,6 +1,7 @@
 package nex
 
 import (
+	"github.com/PretendoNetwork/nex-go/v2/types"
 	common_match_making "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making"
 	common_match_making_ext "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making-ext"
 	common_matchmake_extension "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension"
@@ -13,8 +14,10 @@ import (
 	matchmake_extension "github.com/PretendoNetwork/nex-protocols-go/v2/matchmake-extension"
 	nat_traversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
 	ranking "github.com/PretendoNetwork/nex-protocols-go/v2/ranking"
+	ranking_types "github.com/PretendoNetwork/nex-protocols-go/v2/ranking/types"
 	secure "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
 	utility "github.com/PretendoNetwork/nex-protocols-go/v2/utility"
+	"github.com/openpak/nex/internal/coreranking"
 	"github.com/openpak/nex/titles/dr-luigi/database"
 	"github.com/openpak/nex/titles/dr-luigi/globals"
 
@@ -53,11 +56,25 @@ func registerCommonSecureServerProtocols() {
 	rankingProtocol := ranking.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(rankingProtocol)
 	ranking_protocol := common_ranking.NewCommonProtocol(rankingProtocol)
-	ranking_protocol.GetRankingsAndCountByCategoryAndRankingOrderParam = database.GetRankingsAndCountByCategoryAndRankingOrderParam
-	ranking_protocol.InsertRankingByPIDAndRankingScoreData = database.InsertRankingByPIDAndRankingScoreData
-	ranking_protocol.UploadCommonData = database.UploadCommonData
+	installRanking(ranking_protocol, globals.CoreRankings)
 
 	utilityProtocol := utility.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(utilityProtocol)
 	common_utility.NewCommonProtocol(utilityProtocol)
+}
+
+func installRanking(ranking_protocol *common_ranking.CommonProtocol, core *coreranking.Store) {
+	if core != nil {
+		core.Install(ranking_protocol)
+		ranking_protocol.InsertRankingByPIDAndRankingScoreData = func(pid types.PID, d ranking_types.RankingScoreData, uniqueID types.UInt64) error {
+			if d.Score == 0 {
+				return nil
+			}
+			return core.Insert(pid, d, uniqueID)
+		}
+		return
+	}
+	ranking_protocol.GetRankingsAndCountByCategoryAndRankingOrderParam = database.GetRankingsAndCountByCategoryAndRankingOrderParam
+	ranking_protocol.InsertRankingByPIDAndRankingScoreData = database.InsertRankingByPIDAndRankingScoreData
+	ranking_protocol.UploadCommonData = database.UploadCommonData
 }

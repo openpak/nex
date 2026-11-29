@@ -47,7 +47,14 @@ func Run(cfg nexhost.Config) error {
 		}
 		globals.CoreDataStore = s
 	}
-	nexhost.ServeRankings(nexhost.ScoresRankings(globals.Postgres, nil))
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
+		Key: "puyo-puyo-tetris", Name: "Puyo Puyo Tetris", Network: "wiiu", Kind: "score",
+	}, globals.Postgres)
+	if err != nil {
+		return err
+	}
+	globals.CoreRankings = coreRankings
+	nexhost.ServeRankings(rankingsSrc)
 	run()
 	return nil
 }
