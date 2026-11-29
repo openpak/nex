@@ -5,6 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	nexhost "github.com/openpak/nex"
+	mhgu "github.com/openpak/nex/titles/monster-hunter-generations-ultimate"
+	smb35 "github.com/openpak/nex/titles/super-mario-bros-35"
 )
 
 // Wii U titles that count online sessions; every other session title below is a 3DS one.
@@ -92,5 +96,129 @@ func TestScoreboardTitlesPersistAndServe(t *testing.T) {
 		if !strings.Contains(title, "nexhost.ServeRankings(rankingsSrc)") {
 			t.Errorf("%s: rankings contract not served from ScoreboardRankings", d)
 		}
+	}
+}
+
+// Titles whose Messaging / MessageDelivery protocol is wired for NEX_CORE_STORAGE=messaging.
+var coreMessagingTitles = map[string]string{
+	"monster-hunter-4":                    "3ds",
+	"monster-hunter-3-ultimate":           "wiiu",
+	"monster-hunter-xx":                   "3ds",
+	"monster-hunter-stories":              "3ds",
+	"yo-kai-watch-2":                      "3ds",
+	"yo-kai-watch-blasters":               "3ds",
+	"ice-station-z":                       "3ds",
+	"resident-evil-the-mercenaries-3d":    "3ds",
+	"pokemon-gen6":                        "3ds",
+	"monster-hunter-generations-ultimate": "switch",
+	"super-mario-bros-35":                 "switch",
+}
+
+// Titles whose DataStore (0x73) protocol is wired for NEX_CORE_STORAGE=datastore.
+var coreDataStoreTitles = map[string]string{
+	"mario-kart-8":                        "wiiu",
+	"mario-kart-7":                        "3ds",
+	"mario-vs-donkey-kong-tipping-stars":  "wiiu",
+	"pokken-tournament":                   "wiiu",
+	"monster-hunter-generations-ultimate": "switch",
+	"puyo-puyo-tetris":                    "wiiu",
+	"animal-crossing-new-leaf":            "3ds",
+}
+
+func readAllGo(t *testing.T, dir string) string {
+	t.Helper()
+	var all string
+	if err := filepath.Walk(dir, func(p string, i os.FileInfo, err error) error {
+		if err == nil && strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go") {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			all += string(b)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func TestCoreMessagingTitlesWired(t *testing.T) {
+	for d, ns := range coreMessagingTitles {
+		all := readAllGo(t, d)
+		for _, want := range []string{
+			"nexhost.CoreStorage(nexhost.CoreMessagingStore)",
+			"nexhost.NewCoreMessaging(",
+			"NEX_CORE_STORAGE=messaging:",
+			`Key: "` + d + `"`,
+			`Network: "` + ns + `"`,
+			".Hook(",
+		} {
+			if !strings.Contains(all, want) {
+				t.Errorf("%s: missing %q for core messaging wiring", d, want)
+			}
+		}
+		if d == "monster-hunter-3-ultimate" {
+			if !strings.Contains(all, "globals.CoreMessaging.Install(messagingProtocol, globals.MessagingManager)") {
+				t.Errorf("%s: missing 0x17 CoreMessaging.Install", d)
+			}
+			if !strings.Contains(all, "if globals.CoreMessaging == nil") {
+				t.Errorf("%s: local ProcessMessage override must be skipped when CoreMessaging is active", d)
+			}
+		}
+	}
+}
+
+func TestCoreDataStoreTitlesWired(t *testing.T) {
+	for d, ns := range coreDataStoreTitles {
+		all := readAllGo(t, d)
+		for _, want := range []string{
+			"nexhost.CoreStorage(nexhost.CoreDataStoreStore)",
+			"nexhost.NewCoreDataStore(",
+			"NEX_CORE_STORAGE=datastore:",
+			`Key: "` + d + `"`,
+			`Network: "` + ns + `"`,
+			".Install(",
+		} {
+			if !strings.Contains(all, want) {
+				t.Errorf("%s: missing %q for core datastore wiring", d, want)
+			}
+		}
+	}
+}
+
+func TestHostTitlesFailFastOnMissingCoreSettings(t *testing.T) {
+	for _, v := range []string{
+		"NEX_CHAT_ADDR", "NEX_CHAT_KEY", "CHAT_INTERNAL_KEY",
+		"NEX_TITLE_STORAGE_ADDR", "NEX_TITLE_STORAGE_KEY", "TITLE_STORAGE_INTERNAL_KEY",
+		"NEX_CORE_ADDR", "ACCOUNT_GRPC_ADDR", "NEX_CORE_KEY", "ACCOUNT_INTERNAL_KEY",
+	} {
+		t.Setenv(v, "")
+	}
+	host := &nexhost.Host{}
+	t.Setenv("NEX_CORE_STORAGE", "messaging")
+	if _, err := smb35.New(host, smb35.Config{DatabaseURL: "postgres://unused"}); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=messaging:") {
+		t.Fatalf("smb35: expected fail-fast messaging error, got %v", err)
+	}
+	// MHGU needs Auth/Secure endpoints only for KerberosTicketVersion before core checks.
+	cfg := mhgu.Title.Config()
+	cfg.AccessKey = "01234567"
+	cfg.Version = "4.4.0"
+	cfg.Transport = "udp"
+	cfg.StationScheme = "prudp"
+	cfg.PortBase = 22100
+	cfg.SecureHost = "127.0.0.1"
+	cfg.InternalURL = "http://127.0.0.1:1"
+	cfg.InternalKey = "k"
+	h, err := nexhost.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mhgu.Register(h); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=messaging:") {
+		t.Fatalf("mhgu messaging: expected fail-fast error, got %v", err)
+	}
+	t.Setenv("NEX_CORE_STORAGE", "datastore")
+	if err := mhgu.Register(h); err == nil || !strings.Contains(err.Error(), "NEX_CORE_STORAGE=datastore:") {
+		t.Fatalf("mhgu datastore: expected fail-fast error, got %v", err)
 	}
 }

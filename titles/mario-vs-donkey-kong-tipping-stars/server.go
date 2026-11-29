@@ -20,6 +20,7 @@ import (
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	common_secure "github.com/PretendoNetwork/nex-protocols-common-go/v2/secure-connection"
 	common_ticket_granting "github.com/PretendoNetwork/nex-protocols-common-go/v2/ticket-granting"
+	datastore "github.com/PretendoNetwork/nex-protocols-go/v2/datastore"
 	secure_connection "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
 	ticket_granting "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting"
 	"google.golang.org/grpc"
@@ -28,6 +29,7 @@ import (
 
 	_ "github.com/lib/pq"
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/internal/coredatastore"
 )
 
 // gameServerIDs are the ids nn-account hands this server out under: the low 32 bits of the
@@ -49,6 +51,8 @@ type Server struct {
 
 	friendsClient pbfriends.FriendsClient
 	friendsMD     metadata.MD
+
+	ds *coredatastore.Store // NEX_CORE_STORAGE=datastore: DataStore objects in title-storage
 }
 
 // Run starts the title and blocks for the life of the process.
@@ -85,6 +89,13 @@ func newServer(cfg nexhost.Config) (*Server, error) {
 		return nil, fmt.Errorf("NEX_DATABASE_URL: %w", err)
 	}
 	s := &Server{cfg: cfg, db: db, version: version}
+	if nexhost.CoreStorage(nexhost.CoreDataStoreStore) {
+		if s.ds, err = nexhost.NewCoreDataStore(cfg, nexhost.CoreTitle{
+			Key: "mario-vs-donkey-kong-tipping-stars", Name: "Mario vs. Donkey Kong: Tipping Stars", Network: "wiiu",
+		}, 0, s.friendPIDs); err != nil {
+			return nil, fmt.Errorf("NEX_CORE_STORAGE=datastore: %w", err)
+		}
+	}
 
 	host, port := hostPort(cfg.AccountGRPCAddr)
 	common_globals.ConnectToAccountGRPC(host, port, cfg.AccountGRPCKey)
@@ -172,7 +183,11 @@ func (s *Server) serveSecure() {
 	commonSecure := common_secure.NewCommonProtocol(secure)
 	commonSecure.EnableInsecureRegister()
 	commonSecure.CreateReportDBRecord = func(types.PID, types.UInt32, types.QBuffer) error { return nil }
-	if err := registerDataStore(endpoint, s.db, s.friendPIDs); err != nil {
+	if s.ds != nil {
+		protocol := datastore.NewProtocol()
+		endpoint.RegisterServiceProtocol(protocol)
+		s.ds.Install(protocol)
+	} else if err := registerDataStore(endpoint, s.db, s.friendPIDs); err != nil {
 		log.Fatalf("[mvdk] datastore: %v", err)
 	}
 	log.Printf("[mvdk] secure on udp :%d (nex %s)", s.cfg.SecurePort(), s.cfg.Version)

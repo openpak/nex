@@ -7,12 +7,16 @@ import (
 	"github.com/PretendoNetwork/nex-go/v2"
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	"github.com/PretendoNetwork/plogger-go"
+	"github.com/openpak/nex/internal/coremessaging"
 	"github.com/openpak/nex/internal/coreranking"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
 
 var Postgres *sql.DB
+
+// CoreMessaging is set when NEX_CORE_STORAGE names "messaging": stored messages go to chat.
+var CoreMessaging *coremessaging.Store
 
 // CoreRankings is set when NEX_CORE_STORAGE names "rankings": scores go to leaderboards.
 var CoreRankings *coreranking.Store

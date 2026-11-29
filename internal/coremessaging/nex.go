@@ -88,9 +88,21 @@ func (s *Store) ProcessMessage(manager *common_globals.MessagingManager, message
 		if recipientType == 1 {
 			for _, c := range targets {
 				h := setRecipient(lib, header, uint64(c.PID()), recipientType)
-				m, nexError := manager.SetMessageHeader(message, h)
-				if nexError != nil {
-					return message, nil, nil, nexError
+				var m types.DataHolder
+				switch message.Object.(type) {
+				case messaging_types.UserMessage:
+					m = message
+					m.Object = h
+				case *messaging_types.UserMessage:
+					m = message
+					hCopy := h
+					m.Object = &hCopy
+				default:
+					var nexError *nex.Error
+					m, nexError = manager.SetMessageHeader(message, h)
+					if nexError != nil {
+						return message, nil, nil, nexError
+					}
 				}
 				common_globals.SendMessage(manager.Endpoint, m, []*nex.PRUDPConnection{c})
 			}

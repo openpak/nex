@@ -65,9 +65,13 @@ func registerCommonSecureServerProtocols() {
 
 	datastoreProtocol := datastore.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(datastoreProtocol)
-	commonDatastoreProtocol := common_datastore.NewCommonProtocol(datastoreProtocol)
-	commonDatastoreProtocol.S3Bucket = os.Getenv("PN_POKKENTOURNAMENT_S3_BUCKET")
-	commonDatastoreProtocol.SetMinIOClient(globals.MinIOClient)
-	local_common_datastore.NewDatastoreProtocol(commonDatastoreProtocol)
-	globals.DatastoreCommon = commonDatastoreProtocol
+	if globals.CoreDataStore != nil {
+		globals.CoreDataStore.Install(datastoreProtocol)
+	} else {
+		commonDatastoreProtocol := common_datastore.NewCommonProtocol(datastoreProtocol)
+		commonDatastoreProtocol.S3Bucket = os.Getenv("PN_POKKENTOURNAMENT_S3_BUCKET")
+		commonDatastoreProtocol.SetMinIOClient(globals.MinIOClient)
+		local_common_datastore.NewDatastoreProtocol(commonDatastoreProtocol)
+		globals.DatastoreCommon = commonDatastoreProtocol
+	}
 }

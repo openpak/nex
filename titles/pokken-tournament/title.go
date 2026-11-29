@@ -9,6 +9,7 @@
 package pokken
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -37,9 +38,15 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_POKKENTOURNAMENT_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_POKKENTOURNAMENT_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
-		Key: "pokken-tournament", Name: "Pokken Tournament", Network: "wiiu", Kind: "score",
-	}, globals.PostgresDB)
+	coreTitle := nexhost.CoreTitle{Key: "pokken-tournament", Name: "Pokken Tournament", Network: "wiiu", Kind: "score"}
+	if nexhost.CoreStorage(nexhost.CoreDataStoreStore) {
+		s, err := nexhost.NewCoreDataStore(cfg, coreTitle, 0, globals.GetUserFriendPIDs)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=datastore: %w", err)
+		}
+		globals.CoreDataStore = s
+	}
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, coreTitle, globals.PostgresDB)
 	if err != nil {
 		return err
 	}

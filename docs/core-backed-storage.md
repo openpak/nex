@@ -28,12 +28,15 @@ NEX_CORE_STORAGE=rankings[,datastore][,messaging]   # per title container, defau
 | `NEX_CHAT_ADDR` | chat gRPC (`openpak-chat:20131`), for `messaging` |
 | `NEX_CHAT_KEY` | falls back to `CHAT_INTERNAL_KEY` (already in the shared `.env`) |
 | `NEX_ACCOUNT_GRPC_ADDR`, `NEX_ACCOUNT_GRPC_KEY` | nn-account (PID <-> account), already set on every Wii U/3DS title |
+| `NEX_CORE_ADDR` / `ACCOUNT_GRPC_ADDR`, `NEX_CORE_KEY` / `ACCOUNT_INTERNAL_KEY` | account core `Links` service (64-bit Switch PID <-> account, used by Switch `Host` titles) |
 
 A flag that is on with a setting missing **refuses to start** (`NEX_CORE_STORAGE=rankings: ...`):
 a title never silently keeps local tables while the operator thinks it is core-backed. All three
-are built: `rankings` (wired for Mario Kart 8 and all 11 `internal/scoreboard` titles), `datastore`
-(since nex v1.11.0, wired for Mario Kart 8 only) and `messaging` (since nex v1.12.0, chat v0.3.0,
-wired for Monster Hunter 4 only).
+are built and wired: `rankings` (Mario Kart 8 flipped, plus all 11 `internal/scoreboard` titles
+wired for env-only flips), `datastore` (since nex v1.11.0; Mario Kart 8 flipped, plus 6 common
+DataStore titles wired for env-only flips), and `messaging` (since nex v1.12.0, chat v0.3.0;
+Monster Hunter 4 flipped, plus all 10 remaining Messaging / MessageDelivery titles wired for
+env-only flips).
 
 ## Identity and cache
 
@@ -237,10 +240,10 @@ MessageDelivery 0x1B through the common protocol, so the flip is `Hook` plus the
 | Title | Protocols | State |
 | --- | --- | --- |
 | Monster Hunter 4 (`openpak-monster-hunter-4`, db `mh4`, 3ds) | 0x1B | **pilot, flipped** |
-| Monster Hunter XX, Monster Hunter Stories, Yo-kai Watch 2, Yo-kai Watch Blasters, Ice Station Z, RE: The Mercenaries 3D | 0x1B | wiring release (three lines, as MH4: `globals.CoreMessaging`, `nexhost.NewCoreMessaging` in `Run`, `Hook` after `NewMessagingManager`), then the env word |
-| Monster Hunter Generations Ultimate, Super Mario Bros. 35 (Host titles) | 0x1B | the same two calls in the title's own setup (`NewCoreMessaging`, `Hook` before `SetManager`) |
-| Monster Hunter 3 Ultimate | 0x17 + 0x1B | the same plus `Store.Install(messagingProtocol, manager)` after `commonmessaging.NewCommonProtocol` |
-| Super Mario Maker, Animal Crossing: New Leaf, Pokemon X/Y/ORAS, Tetris Axis | title code, or a manager with no messaging protocol registered | look first: nothing to move unless the title's own code stores messages |
+| Monster Hunter XX, Monster Hunter Stories, Yo-kai Watch 2, Yo-kai Watch Blasters, Ice Station Z, RE: The Mercenaries 3D, Pokemon X/Y/ORAS (`pokemon-gen6`) (3ds) | 0x1B | **wired, env-only flip** (`globals.CoreMessaging`, `nexhost.NewCoreMessaging` in `Run`, `Hook` before `SetManager`) |
+| Monster Hunter Generations Ultimate, Super Mario Bros. 35 (Switch `Host` titles) | 0x1B | **wired, env-only flip** (`NewCoreMessaging` using account-core `Links` resolver, `Hook` before `SetManager`) |
+| Monster Hunter 3 Ultimate (wiiu) | 0x17 + 0x1B | **wired, env-only flip** (`NewCoreMessaging`, `Hook` before `SetManager`, `Install(messagingProtocol, manager)` after `commonmessaging.NewCommonProtocol`; `coremessaging` also handles bare `UserMessage` holders) |
+| Super Mario Maker, Animal Crossing: New Leaf, Tetris Axis | stub handler or unused manager | **not applicable**: ACNL and SMM register no-op `DeliverMessage` stubs that store nothing; Tetris Axis constructs a `MessagingManager` without registering 0x17 or 0x1B |
 
 ## Gap list and proposed core API changes
 
@@ -288,14 +291,15 @@ share one object store, so a title cannot keep searches or ratings over local ta
 objects live in the core; the whole hook set moves at once. What each DataStore title registers
 (title code under `titles/`), and therefore what it waits on:
 
-| Title | Hooks beyond upload/get/delete | Waits on |
+| Title | Hooks beyond upload/get/delete | State |
 | --- | --- | --- |
-| Mario Kart 8 (`mk8wiiu`) | `GetObjectInfosByDataStoreSearchParam` (MKTV browsing, `searchQuery`), `RateObjectWithPassword` / `InitializeObjectRatingWithSlot` (`attachRatings` on every search and get), recipient lists (`RecipientIDs`) | the adapter (D1-D5 built) |
-| Mario Kart 7, Mario vs. Donkey Kong: Tipping Stars, Monster Hunter Generations Ultimate | the same common hook set: search, ratings, recipients | the adapter (D1-D5 built) |
-| Pokken Tournament | search, ratings, `verify_object_permission` with recipients | the adapter (D1-D5 built) |
-| Super Mario Maker (Wii U) | course queries sorted by stars/plays (`course_query.go`), ratings in 15 files, recipients | the adapter (D1-D5 built) |
-| Super Smash Bros. for Wii U / 3DS replays | title protocol: `PreparePostReplay` presigns into S3, but the replay list is in memory and `GetNextReplay` returns a fixed fake replay | not a pilot: the replay server is unimplemented upstream; once written it needs D1 only (plus a `ListObjects` pick) |
-| Super Mario Maker 2 (switch-nex) | everything above | the adapter (D1-D5 built) |
+| Mario Kart 8 (`mk8wiiu`, wiiu) | `GetObjectInfosByDataStoreSearchParam` (MKTV browsing, `searchQuery`), `RateObjectWithPassword` / `InitializeObjectRatingWithSlot` (`attachRatings` on every search and get), recipient lists (`RecipientIDs`) | **pilot, flipped** (`NEX_CORE_STORAGE=rankings,datastore`) |
+| Mario Kart 7 (3ds), Mario vs. Donkey Kong: Tipping Stars (wiiu/3ds, `Network: "wiiu"`), Pokken Tournament (wiiu), Monster Hunter Generations Ultimate (switch), Puyo Puyo Tetris (wiiu), Animal Crossing: New Leaf (3ds) | standard common DataStore 0x73 (search, ratings, recipients, persistence slots) | **wired, env-only flip** (`NEX_CORE_STORAGE=datastore` -> `coredatastore.Store.Install`) |
+| Super Mario Maker (Wii U) | custom `DataStoreSMM` protocol: course queries sorted by stars/plays (`course_query.go`), course records, buffer queues, custom rankings | skipped: custom title protocol, needs its own adapter |
+| Super Smash Bros. for Wii U / 3DS replays | custom `DataStoreSmash4` protocol (`PreparePostReplay`, `GetNextReplay`, profiles, world play report) | skipped: custom title protocol (replay server unimplemented upstream) |
+| Pokemon Rumble World, Team Kirby Clash Deluxe | custom title DataStore protocols (notifications, HPP, meta-binary-only custom handlers) | skipped: custom title protocols |
+| Pokemon X/Y/ORAS (`pokemon-gen6`), Monster Hunter 3 Ultimate | bare `datastore.NewProtocol()` registered with no handlers (`Core::NotImplemented`) | skipped: no DataStore backend implemented |
+| Super Mario Maker 2 and other Switch titles (`switch-nex`) | served by `switch-nex` in production | core side ready (D1-D5 built); waits on a `switch-nex` adapter |
 
 D2 (recipients) turns out to be needed by every common-DataStore title, not only by "specified
 people" uploads: each title stores `Permission.RecipientIDs` and `DelPermission.RecipientIDs` and

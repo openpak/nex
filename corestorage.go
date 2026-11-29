@@ -70,10 +70,7 @@ func NewCoreRankings(cfg Config, t CoreTitle, db *sql.DB) (*coreranking.Store, e
 	if err != nil {
 		return nil, err
 	}
-	if cfg.AccountGRPCAddr == "" {
-		return nil, fmt.Errorf("core rankings: NEX_ACCOUNT_GRPC_ADDR is required (PID to account)")
-	}
-	res, err := coreid.DialResolution(cfg.AccountGRPCAddr, cfg.AccountGRPCKey, t.Network)
+	res, err := coreResolver(cfg, "core rankings", t.Network)
 	if err != nil {
 		return nil, err
 	}
@@ -128,20 +125,36 @@ func coreConn(addrVar, keyVar, sharedKeyVar string) (*grpc.ClientConn, error) {
 		}))
 }
 
+// coreResolver dials the PID <-> account resolver for network: Switch titles resolve 64-bit
+// PIDs through the account core's Links service (NEX_CORE_ADDR / ACCOUNT_GRPC_ADDR), while
+// Wii U and 3DS titles resolve 32-bit PIDs through nn-account's Resolution service.
+func coreResolver(cfg Config, storeName, network string) (coreid.Resolver, error) {
+	if network == "switch" {
+		addr := env("NEX_CORE_ADDR", os.Getenv("ACCOUNT_GRPC_ADDR"))
+		key := env("NEX_CORE_KEY", os.Getenv("ACCOUNT_INTERNAL_KEY"))
+		if addr == "" || key == "" {
+			return nil, fmt.Errorf("%s: NEX_CORE_ADDR (or ACCOUNT_GRPC_ADDR) and NEX_CORE_KEY (or ACCOUNT_INTERNAL_KEY) are required (Switch PID to account)", storeName)
+		}
+		return coreid.DialLinks(addr, key, network)
+	}
+	if cfg.AccountGRPCAddr == "" {
+		return nil, fmt.Errorf("%s: NEX_ACCOUNT_GRPC_ADDR is required (PID to account)", storeName)
+	}
+	return coreid.DialResolution(cfg.AccountGRPCAddr, cfg.AccountGRPCKey, network)
+}
+
 // NewCoreDataStore builds the core-backed DataStore of a title (NEX_CORE_STORAGE=datastore):
 // objects, bodies and ratings in title-storage. It needs NEX_TITLE_STORAGE_ADDR (key
-// NEX_TITLE_STORAGE_KEY or TITLE_STORAGE_INTERNAL_KEY) and nn-account (PID <-> account); a
-// missing setting is an error. maxObjectBytes raises the title's per-object cap (0 keeps the
-// service default); friends answers SearchTypePublicExcludeOwnAndFriends.
+// NEX_TITLE_STORAGE_KEY or TITLE_STORAGE_INTERNAL_KEY) and nn-account (PID <-> account, or
+// the account core for Switch titles); a missing setting is an error. maxObjectBytes raises
+// the title's per-object cap (0 keeps the service default); friends answers
+// SearchTypePublicExcludeOwnAndFriends.
 func NewCoreDataStore(cfg Config, t CoreTitle, maxObjectBytes uint32, friends func(pid uint32) []uint32) (*coredatastore.Store, error) {
 	tsConn, err := coreConn("NEX_TITLE_STORAGE_ADDR", "NEX_TITLE_STORAGE_KEY", "TITLE_STORAGE_INTERNAL_KEY")
 	if err != nil {
 		return nil, err
 	}
-	if cfg.AccountGRPCAddr == "" {
-		return nil, fmt.Errorf("core datastore: NEX_ACCOUNT_GRPC_ADDR is required (PID to account)")
-	}
-	res, err := coreid.DialResolution(cfg.AccountGRPCAddr, cfg.AccountGRPCKey, t.Network)
+	res, err := coreResolver(cfg, "core datastore", t.Network)
 	if err != nil {
 		return nil, err
 	}
@@ -165,17 +178,15 @@ func NewCoreDataStore(cfg Config, t CoreTitle, maxObjectBytes uint32, friends fu
 
 // NewCoreMessaging builds the core-backed message store of a title (NEX_CORE_STORAGE=messaging):
 // stored messages are chat's title messages. It needs NEX_CHAT_ADDR (chat gRPC; key
-// NEX_CHAT_KEY or CHAT_INTERNAL_KEY) and nn-account (PID <-> account); a missing setting is an
-// error. Hook it on the title's MessagingManager before the common protocols' SetManager.
+// NEX_CHAT_KEY or CHAT_INTERNAL_KEY) and nn-account (PID <-> account, or the account core for
+// Switch titles); a missing setting is an error. Hook it on the title's MessagingManager
+// before the common protocols' SetManager.
 func NewCoreMessaging(cfg Config, t CoreTitle) (*coremessaging.Store, error) {
 	conn, err := coreConn("NEX_CHAT_ADDR", "NEX_CHAT_KEY", "CHAT_INTERNAL_KEY")
 	if err != nil {
 		return nil, err
 	}
-	if cfg.AccountGRPCAddr == "" {
-		return nil, fmt.Errorf("core messaging: NEX_ACCOUNT_GRPC_ADDR is required (PID to account)")
-	}
-	res, err := coreid.DialResolution(cfg.AccountGRPCAddr, cfg.AccountGRPCKey, t.Network)
+	res, err := coreResolver(cfg, "core messaging", t.Network)
 	if err != nil {
 		return nil, err
 	}

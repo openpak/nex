@@ -186,6 +186,20 @@ func TestProcessMessageStoresInChat(t *testing.T) {
 	if chat.msgs[1].BodyKind != "text" || string(chat.msgs[1].Body) != "hi" {
 		t.Fatalf("text message: %+v", chat.msgs[1])
 	}
+	// Bare UserMessage (used by Monster Hunter 3 Ultimate's DeliverMessage).
+	um := messaging_types.NewUserMessage()
+	um.PIDSender = 100
+	um.StrSender = "MH3U"
+	um.StrSubject = "tavern"
+	um.UILifeTime = 120
+	var bare types.DataHolder
+	bare.Object = um
+	if _, _, _, e := s.ProcessMessage(mm, bare, types.List[types.UInt64]{200}, 1, true); e != nil {
+		t.Fatalf("bare UserMessage: %v", e)
+	}
+	if len(chat.msgs) != 3 || chat.msgs[2].Subject != "tavern" || chat.msgs[2].SenderName != "MH3U" {
+		t.Fatalf("bare UserMessage stored: %+v", chat.msgs[2])
+	}
 }
 
 // No account link (sender or recipient) and a core that is down are NEX errors; nothing is kept.

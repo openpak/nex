@@ -37,6 +37,7 @@ import (
 	ranking2 "github.com/PretendoNetwork/nex-protocols-go/v2/ranking2"
 	utility "github.com/PretendoNetwork/nex-protocols-go/v2/utility"
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/internal/coremessaging"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // database/sql driver "pgx"
 )
@@ -76,17 +77,29 @@ func FromEnv() (Config, error) {
 // Server is the title's own state: a database handle for the Pretendo managers, and the
 // two in-memory stores for the protocols Pretendo has no manager for.
 type Server struct {
-	host        *nexhost.Host
-	cfg         Config
-	db          *sql.DB
-	matchmaking *common_globals.MatchmakingManager
-	common      *ranking2Store
-	rounds      *roundStore
+	host          *nexhost.Host
+	cfg           Config
+	db            *sql.DB
+	matchmaking   *common_globals.MatchmakingManager
+	coreMessaging *coremessaging.Store
+	common        *ranking2Store
+	rounds        *roundStore
 }
 
 // New opens the database and registers every protocol Super Mario Bros. 35 calls on the
 // host's secure endpoint. The caller still has to Run the host.
 func New(host *nexhost.Host, cfg Config) (*Server, error) {
+	var coreMessaging *coremessaging.Store
+	if nexhost.CoreStorage(nexhost.CoreMessagingStore) {
+		var err error
+		coreMessaging, err = nexhost.NewCoreMessaging(host.Config, nexhost.CoreTitle{
+			Key: "super-mario-bros-35", Name: "Super Mario Bros. 35", Network: "switch",
+		})
+		if err != nil {
+			return nil, fmt.Errorf("NEX_CORE_STORAGE=messaging: %w", err)
+		}
+	}
+
 	db, err := sql.Open("pgx", cfg.DatabaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
@@ -105,11 +118,12 @@ func New(host *nexhost.Host, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{
-		host:   host,
-		cfg:    cfg,
-		db:     db,
-		common: common,
-		rounds: newRoundStore(),
+		host:          host,
+		cfg:           cfg,
+		db:            db,
+		coreMessaging: coreMessaging,
+		common:        common,
+		rounds:        newRoundStore(),
 	}
 
 	s.registerMatchmaking()
@@ -166,6 +180,9 @@ func (s *Server) registerMatchmaking() {
 func (s *Server) registerMessaging() {
 	manager := common_globals.NewMessagingManager(s.host.Secure, s.db)
 	manager.MatchmakingManager = s.matchmaking
+	if s.coreMessaging != nil {
+		s.coreMessaging.Hook(manager) // before SetManager, which keeps it
+	}
 
 	protocol := message_delivery.NewProtocol()
 	s.host.Secure.RegisterServiceProtocol(protocol)

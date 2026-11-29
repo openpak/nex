@@ -9,11 +9,13 @@
 package mk7
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/titles/mario-kart-7/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -33,6 +35,15 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_MK7_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_MK7_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
+	if nexhost.CoreStorage(nexhost.CoreDataStoreStore) {
+		s, err := nexhost.NewCoreDataStore(cfg, nexhost.CoreTitle{
+			Key: "mario-kart-7", Name: "Mario Kart 7", Network: "3ds",
+		}, 0, nil)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=datastore: %w", err)
+		}
+		globals.CoreDataStore = s
+	}
 	run()
 	return nil
 }

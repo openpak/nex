@@ -7,12 +7,16 @@ import (
 	"github.com/PretendoNetwork/nex-go/v2"
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	"github.com/PretendoNetwork/plogger-go"
+	"github.com/openpak/nex/internal/coredatastore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
 
 var Postgres *sql.DB
 var MatchmakingManager *common_globals.MatchmakingManager
+
+// CoreDataStore is set when NEX_CORE_STORAGE names "datastore": DataStore objects go to title-storage.
+var CoreDataStore *coredatastore.Store
 var Logger *plogger.Logger
 var KerberosPassword = "password" // * Default password
 

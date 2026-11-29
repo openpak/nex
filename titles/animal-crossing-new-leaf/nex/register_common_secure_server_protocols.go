@@ -137,7 +137,11 @@ func registerCommonSecureServerProtocols() {
 
 	dataStoreProtocol := datastore.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(dataStoreProtocol)
-	commondatastore.NewCommonProtocol(dataStoreProtocol)
+	if globals.CoreDataStore != nil {
+		globals.CoreDataStore.Install(dataStoreProtocol)
+	} else {
+		commondatastore.NewCommonProtocol(dataStoreProtocol)
+	}
 
 	matchMakingExtProtocol := matchmakingext.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(matchMakingExtProtocol)

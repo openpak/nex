@@ -9,12 +9,20 @@ import (
 	"testing"
 
 	"github.com/PretendoNetwork/nex-go/v2/types"
+	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	commonranking "github.com/PretendoNetwork/nex-protocols-common-go/v2/ranking"
+	datastore "github.com/PretendoNetwork/nex-protocols-go/v2/datastore"
+	messaging "github.com/PretendoNetwork/nex-protocols-go/v2/messaging"
+	messaging_types "github.com/PretendoNetwork/nex-protocols-go/v2/messaging/types"
 	ranking "github.com/PretendoNetwork/nex-protocols-go/v2/ranking"
 	rankingtypes "github.com/PretendoNetwork/nex-protocols-go/v2/ranking/types"
+	accountv1 "github.com/openpak/account-api/openpak/account/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
+	chatpb "github.com/openpak/nex/internal/chatpb"
 	lbpb "github.com/openpak/nex/internal/leaderboardspb"
 	"github.com/openpak/nex/internal/rankingsapi"
 	respb "github.com/openpak/nex/internal/resolutionpb"
@@ -248,5 +256,136 @@ func TestScoreboardRankingsCoreModeEndToEnd(t *testing.T) {
 	}
 	if page.Total != 1 || len(page.Rows) != 1 || page.Rows[0].Score != 9001 || page.Rows[0].AccountID != "acct-wiiu" || page.Rows[0].PID != "12345" {
 		t.Fatalf("unexpected rankingsapi page: %+v", page)
+	}
+}
+
+func TestCoreSwitchRefusesMissingAccountCore(t *testing.T) {
+	for _, v := range []string{"NEX_CORE_ADDR", "ACCOUNT_GRPC_ADDR", "NEX_CORE_KEY", "ACCOUNT_INTERNAL_KEY"} {
+		t.Setenv(v, "")
+	}
+	t.Setenv("NEX_CHAT_ADDR", "127.0.0.1:1")
+	t.Setenv("CHAT_INTERNAL_KEY", "k")
+	if _, err := NewCoreMessaging(Config{}, CoreTitle{Key: "super-mario-bros-35", Network: "switch"}); err == nil || !strings.Contains(err.Error(), "NEX_CORE_ADDR") {
+		t.Fatalf("want Switch account-core error for messaging, got %v", err)
+	}
+	t.Setenv("NEX_TITLE_STORAGE_ADDR", "127.0.0.1:1")
+	t.Setenv("TITLE_STORAGE_INTERNAL_KEY", "k")
+	if _, err := NewCoreDataStore(Config{}, CoreTitle{Key: "monster-hunter-generations-ultimate", Network: "switch"}, 0, nil); err == nil || !strings.Contains(err.Error(), "NEX_CORE_ADDR") {
+		t.Fatalf("want Switch account-core error for datastore, got %v", err)
+	}
+}
+
+type fakeCoreChatServer struct {
+	chatpb.UnimplementedChatServer
+	sent    []*chatpb.SendTitleMessageRequest
+	lastKey string
+}
+
+func (f *fakeCoreChatServer) SendTitleMessage(ctx context.Context, r *chatpb.SendTitleMessageRequest) (*chatpb.SendTitleMessageResponse, error) {
+	if md, ok := metadata.FromIncomingContext(ctx); ok && len(md.Get("x-internal-key")) > 0 {
+		f.lastKey = md.Get("x-internal-key")[0]
+	}
+	f.sent = append(f.sent, r)
+	return &chatpb.SendTitleMessageResponse{Message: &chatpb.TitleMessage{Id: int64(len(f.sent))}}, nil
+}
+
+type fakeCoreLinksServer struct {
+	accountv1.UnimplementedLinksServer
+	bySubject map[string]string
+}
+
+func (f *fakeCoreLinksServer) GetLinkBySubject(_ context.Context, r *accountv1.GetLinkBySubjectRequest) (*accountv1.GetLinkBySubjectResponse, error) {
+	if a, ok := f.bySubject[r.GetNamespace()+":"+r.GetSubjectId()]; ok {
+		return &accountv1.GetLinkBySubjectResponse{AccountId: a, SubjectId: r.GetSubjectId()}, nil
+	}
+	return nil, status.Error(codes.NotFound, "not found")
+}
+
+func TestCoreMessagingAndDataStoreEndToEnd(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	chat := &fakeCoreChatServer{}
+	ts := &fakeCoreTSServer{}
+	links := &fakeCoreLinksServer{bySubject: map[string]string{
+		"switch:0000000100000001": "acct-sw-1",
+		"switch:0000000100000002": "acct-sw-2",
+	}}
+	chatpb.RegisterChatServer(srv, chat)
+	tspb.RegisterTitleStorageServer(srv, ts)
+	respb.RegisterResolutionServer(srv, fakeResServer{})
+	accountv1.RegisterLinksServer(srv, links)
+	go srv.Serve(lis)
+	t.Cleanup(srv.Stop)
+
+	addr := lis.Addr().String()
+	t.Setenv("NEX_CHAT_ADDR", addr)
+	t.Setenv("NEX_CHAT_KEY", "chat-secret")
+	t.Setenv("NEX_TITLE_STORAGE_ADDR", addr)
+	t.Setenv("NEX_TITLE_STORAGE_KEY", "ts-secret")
+	t.Setenv("NEX_CORE_ADDR", addr)
+	t.Setenv("NEX_CORE_KEY", "core-secret")
+
+	// Wii U messaging (0x17 + 0x1B): Hook + Install.
+	mh3uStore, err := NewCoreMessaging(Config{AccountGRPCAddr: addr, AccountGRPCKey: "acct-key"},
+		CoreTitle{Key: "monster-hunter-3-ultimate", Name: "Monster Hunter 3 Ultimate", Network: "wiiu"})
+	if err != nil {
+		t.Fatalf("NewCoreMessaging wiiu: %v", err)
+	}
+	mm := &common_globals.MessagingManager{}
+	mh3uStore.Hook(mm)
+	if mm.ProcessMessage == nil {
+		t.Fatal("Hook did not install ProcessMessage")
+	}
+	mh3uStore.Install(messaging.NewProtocol(), mm)
+
+	um := messaging_types.NewUserMessage()
+	um.PIDSender, um.StrSubject = 100, "hunt"
+	var bare types.DataHolder
+	bare.Object = um
+	if _, _, _, ne := mm.ProcessMessage(mm, bare, types.List[types.UInt64]{200}, 1, true); ne != nil {
+		t.Fatalf("MH3U ProcessMessage: %v", ne)
+	}
+	if len(chat.sent) != 1 || chat.sent[0].GetTitle() != "monster-hunter-3-ultimate" || chat.sent[0].GetNetwork() != "wiiu" || chat.lastKey != "chat-secret" {
+		t.Fatalf("unexpected Wii U chat send: %+v key=%q", chat.sent, chat.lastKey)
+	}
+
+	// Switch messaging (64-bit PIDs through account core Links).
+	swStore, err := NewCoreMessaging(Config{}, CoreTitle{Key: "super-mario-bros-35", Name: "Super Mario Bros. 35", Network: "switch"})
+	if err != nil {
+		t.Fatalf("NewCoreMessaging switch: %v", err)
+	}
+	bm := messaging_types.NewBinaryMessage()
+	bm.PIDSender = types.PID(0x0000000100000001)
+	bm.BinaryBody = types.QBuffer{1, 2, 3}
+	var holder types.DataHolder
+	holder.Object = bm.Copy().(types.DataInterface)
+	if _, _, _, ne := swStore.ProcessMessage(&common_globals.MessagingManager{}, holder, types.List[types.UInt64]{0x0000000100000002}, 1, true); ne != nil {
+		t.Fatalf("Switch ProcessMessage: %v", ne)
+	}
+	if len(chat.sent) != 2 || chat.sent[1].GetFromAccount() != "acct-sw-1" || chat.sent[1].GetToAccount() != "acct-sw-2" || chat.sent[1].GetNetwork() != "switch" {
+		t.Fatalf("unexpected Switch chat send: %+v", chat.sent[1])
+	}
+
+	// DataStore registration + Install (Wii U and Switch).
+	dsStore, err := NewCoreDataStore(Config{AccountGRPCAddr: addr, AccountGRPCKey: "acct-key"},
+		CoreTitle{Key: "pokken-tournament", Name: "Pokken Tournament", Network: "wiiu"}, 0, nil)
+	if err != nil {
+		t.Fatalf("NewCoreDataStore wiiu: %v", err)
+	}
+	dsStore.Install(datastore.NewProtocol())
+	if ts.mapped.GetTitle() != "pokken-tournament" || ts.mapped.GetNetwork() != "wiiu" || ts.upserted.GetCrossNetwork() != tspb.Tristate_TRISTATE_FALSE {
+		t.Fatalf("pokken datastore registration mismatch: mapped=%+v upserted=%+v", ts.mapped, ts.upserted)
+	}
+
+	swDS, err := NewCoreDataStore(Config{}, CoreTitle{Key: "monster-hunter-generations-ultimate", Name: "Monster Hunter Generations Ultimate", Network: "switch"}, 0, nil)
+	if err != nil {
+		t.Fatalf("NewCoreDataStore switch: %v", err)
+	}
+	swDS.Install(datastore.NewProtocol())
+	if ts.mapped.GetTitle() != "monster-hunter-generations-ultimate" || ts.mapped.GetNetwork() != "switch" {
+		t.Fatalf("mhgu datastore registration mismatch: mapped=%+v", ts.mapped)
 	}
 }

@@ -6,6 +6,18 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.21.0 - 2026-11-29
+
+- Core-backed storage (prds#131 phase 8): wired the remaining common Messaging and DataStore titles in `nex` so they are ready for
+  env-only flips (`NEX_CORE_STORAGE=messaging` / `NEX_CORE_STORAGE=datastore`), with Switch `Links` identity resolution in `internal/coreid`
+  for Switch host titles:
+  - Messaging (10 newly wired, 11 total with `monster-hunter-4`): `monster-hunter-3-ultimate` (0x17 + 0x1B), `monster-hunter-xx`,
+    `monster-hunter-stories`, `yo-kai-watch-2`, `yo-kai-watch-blasters`, `ice-station-z`, `resident-evil-the-mercenaries-3d`,
+    `pokemon-gen6`, `monster-hunter-generations-ultimate`, `super-mario-bros-35`.
+  - DataStore (6 newly wired, 7 total with `mario-kart-8`): `mario-kart-7`, `mario-vs-donkey-kong-tipping-stars`, `pokken-tournament`,
+    `monster-hunter-generations-ultimate`, `puyo-puyo-tetris`, `animal-crossing-new-leaf`.
+  - Default behavior (`NEX_CORE_STORAGE` unset) is unchanged; missing core settings fail fast at startup.
+
 ## v1.20.0 - 2026-11-29
 
 - Core-backed storage (prds#131 phase 8): wired all 11 `internal/scoreboard` ranking titles (`super-smash-bros-wiiu`, `pokken-tournament`,

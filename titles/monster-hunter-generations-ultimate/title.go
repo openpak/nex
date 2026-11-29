@@ -16,6 +16,8 @@ import (
 	"os"
 
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/internal/coredatastore"
+	"github.com/openpak/nex/internal/coremessaging"
 	"github.com/openpak/nex/mmlegacy"
 
 	nex "github.com/PretendoNetwork/nex-go/v2"
@@ -66,18 +68,6 @@ func Register(host *nexhost.Host) error {
 	// filing a report and the title being told the call does not exist.
 	host.SecureConnection.CreateReportDBRecord = func(types.PID, types.UInt32, types.QBuffer) error { return nil }
 
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		return errors.New("DATABASE_URL is required")
-	}
-	db, err := sql.Open("pgx", url)
-	if err != nil {
-		return fmt.Errorf("DATABASE_URL: %w", err)
-	}
-	if err := db.Ping(); err != nil {
-		return fmt.Errorf("postgres: %w", err)
-	}
-
 	friendPIDs := func(pid uint32) []uint32 {
 		player, err := host.PlayerByPID(uint64(pid))
 		if err != nil {
@@ -89,6 +79,36 @@ func Register(host *nexhost.Host) error {
 			pids = append(pids, uint32(friend.PID))
 		}
 		return pids
+	}
+
+	coreTitle := nexhost.CoreTitle{Key: "monster-hunter-generations-ultimate", Name: "Monster Hunter Generations Ultimate", Network: "switch"}
+	var coreMessaging *coremessaging.Store
+	if nexhost.CoreStorage(nexhost.CoreMessagingStore) {
+		var err error
+		coreMessaging, err = nexhost.NewCoreMessaging(host.Config, coreTitle)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=messaging: %w", err)
+		}
+	}
+	var coreDS *coredatastore.Store
+	if nexhost.CoreStorage(nexhost.CoreDataStoreStore) {
+		var err error
+		coreDS, err = nexhost.NewCoreDataStore(host.Config, coreTitle, 0, friendPIDs)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=datastore: %w", err)
+		}
+	}
+
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return errors.New("DATABASE_URL is required")
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		return fmt.Errorf("DATABASE_URL: %w", err)
+	}
+	if err := db.Ping(); err != nil {
+		return fmt.Errorf("postgres: %w", err)
 	}
 
 	matchmaking := common_globals.NewMatchmakingManager(host.Secure, db)
@@ -117,6 +137,9 @@ func Register(host *nexhost.Host) error {
 
 	// Message Delivery 0x1B. Monster Hunter XX registers it, so the Switch port has it too.
 	messaging := common_globals.NewMessagingManager(host.Secure, db)
+	if coreMessaging != nil {
+		coreMessaging.Hook(messaging) // before SetManager, which keeps it
+	}
 	messageDelivery := message_delivery.NewProtocol()
 	host.Secure.RegisterServiceProtocol(messageDelivery)
 	common_message_delivery.NewCommonProtocol(messageDelivery).SetManager(messaging)
@@ -144,16 +167,20 @@ func Register(host *nexhost.Host) error {
 	host.Secure.RegisterServiceProtocol(utilityProtocol)
 	common_utility.NewCommonProtocol(utilityProtocol).SetManager(utilities)
 
-	objects, err := newStore(db)
-	if err != nil {
-		return fmt.Errorf("datastore schema: %w", err)
-	}
 	dataStore := datastore.NewProtocol()
 	host.Secure.RegisterServiceProtocol(dataStore)
-	commonDataStore := common_datastore.NewCommonProtocol(dataStore)
-	objects.wire(commonDataStore, friendPIDs)
-	if err := attachS3(commonDataStore); err != nil {
-		return err
+	if coreDS != nil {
+		coreDS.Install(dataStore)
+	} else {
+		objects, err := newStore(db)
+		if err != nil {
+			return fmt.Errorf("datastore schema: %w", err)
+		}
+		commonDataStore := common_datastore.NewCommonProtocol(dataStore)
+		objects.wire(commonDataStore, friendPIDs)
+		if err := attachS3(commonDataStore); err != nil {
+			return err
+		}
 	}
 	return nil
 }

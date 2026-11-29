@@ -1,6 +1,7 @@
 package nex
 
 import (
+	datastore "github.com/PretendoNetwork/nex-protocols-go/v2/datastore"
 	storage_manager "github.com/PretendoNetwork/nex-protocols-go/v2/storage-manager"
 	"github.com/openpak/nex/titles/mario-kart-7/database"
 	"github.com/openpak/nex/titles/mario-kart-7/globals"
@@ -9,9 +10,13 @@ import (
 )
 
 func registerSecureServerNEXProtocols() {
-	// Ghosts: DataStore metadata in Postgres, bodies in S3 (MK7_S3_*). No friend list is
-	// wired on this title, so friend-scoped searches see no friends.
-	if err := registerDataStore(globals.SecureEndpoint, database.Postgres, func(uint32) []uint32 { return nil }); err != nil {
+	// Ghosts: DataStore metadata in Postgres, bodies in S3 (MK7_S3_*), or title-storage when
+	// NEX_CORE_STORAGE=datastore. No friend list is wired on this title.
+	if globals.CoreDataStore != nil {
+		protocol := datastore.NewProtocol()
+		globals.SecureEndpoint.RegisterServiceProtocol(protocol)
+		globals.CoreDataStore.Install(protocol)
+	} else if err := registerDataStore(globals.SecureEndpoint, database.Postgres, func(uint32) []uint32 { return nil }); err != nil {
 		globals.Logger.Criticalf("DataStore: %v", err)
 	}
 

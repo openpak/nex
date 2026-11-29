@@ -9,6 +9,7 @@
 package isz
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -37,9 +38,15 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_ISZ_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_ISZ_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
-	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, nexhost.CoreTitle{
-		Key: "ice-station-z", Name: "Ice Station Z", Network: "3ds", Kind: "score",
-	}, globals.Postgres)
+	coreTitle := nexhost.CoreTitle{Key: "ice-station-z", Name: "Ice Station Z", Network: "3ds", Kind: "score"}
+	if nexhost.CoreStorage(nexhost.CoreMessagingStore) {
+		s, err := nexhost.NewCoreMessaging(cfg, coreTitle)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=messaging: %w", err)
+		}
+		globals.CoreMessaging = s
+	}
+	coreRankings, rankingsSrc, err := nexhost.ScoreboardRankings(cfg, coreTitle, globals.Postgres)
 	if err != nil {
 		return err
 	}

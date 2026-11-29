@@ -9,11 +9,13 @@
 package mh3u
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/titles/monster-hunter-3-ultimate/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -36,6 +38,15 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_MH3U_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_MH3U_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
+	if nexhost.CoreStorage(nexhost.CoreMessagingStore) {
+		s, err := nexhost.NewCoreMessaging(cfg, nexhost.CoreTitle{
+			Key: "monster-hunter-3-ultimate", Name: "Monster Hunter 3 Ultimate", Network: "wiiu",
+		})
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=messaging: %w", err)
+		}
+		globals.CoreMessaging = s
+	}
 	run()
 	return nil
 }

@@ -3,8 +3,15 @@ package coreid
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 	"time"
+
+	accountv1 "github.com/openpak/account-api/openpak/account/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 type counting struct {
@@ -70,5 +77,64 @@ func TestResolutionRejectsWidePIDs(t *testing.T) {
 	r := &Resolution{}
 	if _, err := r.Account(context.Background(), 1<<33); !errors.Is(err, ErrNoLink) {
 		t.Fatal(err)
+	}
+}
+
+type fakeLinksServer struct {
+	accountv1.UnimplementedLinksServer
+	bySubject map[string]string
+	lastKey   string
+}
+
+func (f *fakeLinksServer) GetLinkBySubject(ctx context.Context, r *accountv1.GetLinkBySubjectRequest) (*accountv1.GetLinkBySubjectResponse, error) {
+	if md, ok := metadata.FromIncomingContext(ctx); ok && len(md.Get("x-internal-key")) > 0 {
+		f.lastKey = md.Get("x-internal-key")[0]
+	}
+	if a, ok := f.bySubject[r.GetNamespace()+":"+r.GetSubjectId()]; ok {
+		return &accountv1.GetLinkBySubjectResponse{AccountId: a, SubjectId: r.GetSubjectId()}, nil
+	}
+	return nil, status.Error(codes.NotFound, "not found")
+}
+
+func (f *fakeLinksServer) GetActiveLinkByAccount(_ context.Context, r *accountv1.GetActiveLinkByAccountRequest) (*accountv1.GetLinkBySubjectResponse, error) {
+	prefix := r.GetNamespace() + ":"
+	for k, a := range f.bySubject {
+		if a == r.GetAccountId() && len(k) > len(prefix) && k[:len(prefix)] == prefix {
+			return &accountv1.GetLinkBySubjectResponse{AccountId: a, SubjectId: k[len(prefix):]}, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "not found")
+}
+
+func TestLinksSwitchResolver(t *testing.T) {
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := grpc.NewServer()
+	const pid uint64 = 0x0102030405060708
+	fake := &fakeLinksServer{bySubject: map[string]string{"switch:0102030405060708": "acct-sw-1"}}
+	accountv1.RegisterLinksServer(srv, fake)
+	go srv.Serve(lis)
+	t.Cleanup(srv.Stop)
+
+	l, err := DialLinks(lis.Addr().String(), "core-secret", "switch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	acc, err := l.Account(ctx, pid)
+	if err != nil || acc != "acct-sw-1" || fake.lastKey != "core-secret" {
+		t.Fatalf("Account: acc=%q err=%v key=%q", acc, err, fake.lastKey)
+	}
+	gotPID, err := l.PID(ctx, "acct-sw-1")
+	if err != nil || gotPID != pid {
+		t.Fatalf("PID: got=%x err=%v", gotPID, err)
+	}
+	if _, err := l.Account(ctx, 0x9999999999999999); !errors.Is(err, ErrNoLink) {
+		t.Fatalf("expected ErrNoLink for unknown Switch PID, got %v", err)
+	}
+	if _, err := l.PID(ctx, "unknown"); !errors.Is(err, ErrNoLink) {
+		t.Fatalf("expected ErrNoLink for unknown account, got %v", err)
 	}
 }

@@ -123,15 +123,19 @@ func registerCommonSecureServerProtocols() {
 	// DataStore - player stats, replays, clubs
 	datastoreProtocol := datastore.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(datastoreProtocol)
-	commonDatastoreProtocol := commondatastore.NewCommonProtocol(datastoreProtocol)
-	// ponytail: nex-protocols-common-go v2.6.1 dropped the Postgres-backed DataStoreManager
-	// upstream wired here (it targeted v2.4.1). Object bodies still go to S3; the metadata
-	// handlers (GetObjectInfoByDataID and friends) are unset, so stats/replays/clubs answer
-	// Core::NotImplemented until an OpenPak store is wired like the Switch titles do.
-	commonDatastoreProtocol.SetMinIOClient(globals.MinIOClient)
-	commonDatastoreProtocol.S3Bucket = globals.S3Bucket
-	commonDatastoreProtocol.SetDataKeyBase(globals.S3KeyBase)
-	commonDatastoreProtocol.GetUserFriendPIDs = globals.GetUserFriendPIDs
+	if globals.CoreDataStore != nil {
+		globals.CoreDataStore.Install(datastoreProtocol)
+	} else {
+		commonDatastoreProtocol := commondatastore.NewCommonProtocol(datastoreProtocol)
+		// ponytail: nex-protocols-common-go v2.6.1 dropped the Postgres-backed DataStoreManager
+		// upstream wired here (it targeted v2.4.1). Object bodies still go to S3; the metadata
+		// handlers (GetObjectInfoByDataID and friends) are unset, so stats/replays/clubs answer
+		// Core::NotImplemented until an OpenPak store is wired like the Switch titles do.
+		commonDatastoreProtocol.SetMinIOClient(globals.MinIOClient)
+		commonDatastoreProtocol.S3Bucket = globals.S3Bucket
+		commonDatastoreProtocol.SetDataKeyBase(globals.S3KeyBase)
+		commonDatastoreProtocol.GetUserFriendPIDs = globals.GetUserFriendPIDs
+	}
 
 	// Ranking - National Puzzle League leaderboards
 	rankingProtocol := ranking.NewProtocol()

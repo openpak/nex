@@ -40,6 +40,9 @@ func registerCommonSecureServerProtocols() {
 
 	globals.MatchmakingManager = common_globals.NewMatchmakingManager(globals.SecureEndpoint, database.Postgres)
 	globals.MessagingManager = common_globals.NewMessagingManager(globals.SecureEndpoint, database.Postgres)
+	if globals.CoreMessaging != nil {
+		globals.CoreMessaging.Hook(globals.MessagingManager) // before SetManager, which keeps it
+	}
 
 	natTraversalProtocol := nat_traversal.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(natTraversalProtocol)

@@ -9,11 +9,13 @@
 package pokegen6
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/titles/pokemon-gen6/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -36,6 +38,15 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_POKEGEN6_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_POKEGEN6_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
+	if nexhost.CoreStorage(nexhost.CoreMessagingStore) {
+		s, err := nexhost.NewCoreMessaging(cfg, nexhost.CoreTitle{
+			Key: "pokemon-gen6", Name: "Pokemon Gen 6", Network: "3ds",
+		})
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=messaging: %w", err)
+		}
+		globals.CoreMessaging = s
+	}
 	run()
 	return nil
 }

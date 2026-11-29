@@ -9,11 +9,13 @@
 package acnl
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
 	nexhost "github.com/openpak/nex"
+	"github.com/openpak/nex/titles/animal-crossing-new-leaf/globals"
 )
 
 // Title is this game's entry in the shared NEX host.
@@ -36,6 +38,15 @@ func Run(cfg nexhost.Config) error {
 	setenv("PN_ACNL_SECURE_SERVER_HOST", cfg.SecureHost)
 	setenv("PN_ACNL_SECURE_SERVER_PORT", strconv.Itoa(cfg.SecurePort()))
 	initialize()
+	if nexhost.CoreStorage(nexhost.CoreDataStoreStore) {
+		s, err := nexhost.NewCoreDataStore(cfg, nexhost.CoreTitle{
+			Key: "animal-crossing-new-leaf", Name: "Animal Crossing: New Leaf", Network: "3ds",
+		}, 0, globals.GetUserFriendPIDs)
+		if err != nil {
+			return fmt.Errorf("NEX_CORE_STORAGE=datastore: %w", err)
+		}
+		globals.CoreDataStore = s
+	}
 	run()
 	return nil
 }

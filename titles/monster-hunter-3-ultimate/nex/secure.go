@@ -46,6 +46,9 @@ func StartSecureServer() {
 	globals.MatchmakingManager.MatchmakeSessionBufferLength = 768
 
 	globals.MessagingManager = common_globals.NewMessagingManager(globals.SecureEndpoint, globals.Postgres)
+	if globals.CoreMessaging != nil {
+		globals.CoreMessaging.Hook(globals.MessagingManager) // before SetManager, which keeps it
+	}
 
 	port, _ := strconv.Atoi(os.Getenv("PN_MH3U_SECURE_SERVER_PORT"))
 

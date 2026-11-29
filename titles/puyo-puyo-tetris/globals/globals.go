@@ -9,6 +9,7 @@ import (
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	"github.com/PretendoNetwork/plogger-go"
 	"github.com/minio/minio-go/v7"
+	"github.com/openpak/nex/internal/coredatastore"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 )
@@ -38,3 +39,6 @@ var S3Bucket string
 var S3KeyBase string
 
 var LocalAuthMode bool
+
+// CoreDataStore is set when NEX_CORE_STORAGE names "datastore": DataStore objects go to title-storage.
+var CoreDataStore *coredatastore.Store

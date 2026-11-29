@@ -109,8 +109,12 @@ func bodyOf(message types.DataHolder) (messaging_types.UserMessage, Body, error)
 		return m.UserMessage, Body{Bytes: []byte(m.BinaryBody), Object: "BinaryMessage"}, nil
 	case *messaging_types.BinaryMessage:
 		return m.UserMessage, Body{Bytes: []byte(m.BinaryBody), Object: "BinaryMessage"}, nil
+	case messaging_types.UserMessage:
+		return m, Body{Object: "UserMessage"}, nil
+	case *messaging_types.UserMessage:
+		return *m, Body{Object: "UserMessage"}, nil
 	}
-	return messaging_types.UserMessage{}, Body{}, errors.New("coremessaging: not a TextMessage or BinaryMessage")
+	return messaging_types.UserMessage{}, Body{}, errors.New("coremessaging: not a TextMessage, BinaryMessage, or UserMessage")
 }
 
 // Send stores one message for one recipient in chat and returns its id. header is the

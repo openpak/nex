@@ -10,15 +10,19 @@ package coreid
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 
+	accountv1 "github.com/openpak/account-api/openpak/account/v1"
 	resolutionv1 "github.com/openpak/nex/internal/resolutionpb"
 )
 
@@ -189,4 +193,91 @@ func (r *Resolution) PID(ctx context.Context, account string) (uint64, error) {
 		return 0, ErrNoLink
 	}
 	return uint64(resp.GetPid()), nil
+}
+
+// Links is the uncached Resolver over the account core's Links gRPC for a namespace whose
+// subjects are hex-encoded 64-bit PIDs ("switch": 16 lowercase hex digits, as nx-baas and
+// erase.go use). The key travels as x-internal-key.
+type Links struct {
+	C         accountv1.LinksClient
+	Key       string
+	Namespace string
+}
+
+// DialLinks connects to the account core's Links gRPC service.
+func DialLinks(addr, key, namespace string) (*Links, error) {
+	if addr == "" || key == "" {
+		return nil, errors.New("coreid: account core address and key are required")
+	}
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return nil, err
+	}
+	return &Links{C: accountv1.NewLinksClient(conn), Key: key, Namespace: namespace}, nil
+}
+
+func (l *Links) ctx(ctx context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	return metadata.AppendToOutgoingContext(ctx, "x-internal-key", l.Key), cancel
+}
+
+func (l *Links) subject(pid uint64) string {
+	if l.Namespace == "switch" {
+		return fmt.Sprintf("%016x", pid)
+	}
+	return strconv.FormatUint(pid, 10)
+}
+
+func (l *Links) parseSubject(s string) (uint64, error) {
+	s = strings.TrimSpace(s)
+	if l.Namespace == "switch" {
+		return strconv.ParseUint(s, 16, 64)
+	}
+	return strconv.ParseUint(s, 10, 64)
+}
+
+// Account implements Resolver.
+func (l *Links) Account(ctx context.Context, pid uint64) (string, error) {
+	if pid == 0 {
+		return "", ErrNoLink
+	}
+	ctx, cancel := l.ctx(ctx)
+	defer cancel()
+	resp, err := l.C.GetLinkBySubject(ctx, &accountv1.GetLinkBySubjectRequest{
+		Namespace: l.Namespace, SubjectId: l.subject(pid),
+	})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return "", ErrNoLink
+		}
+		return "", err
+	}
+	id := resp.GetAccountId()
+	if id == "" {
+		return "", ErrNoLink
+	}
+	return id, nil
+}
+
+// PID implements Resolver.
+func (l *Links) PID(ctx context.Context, account string) (uint64, error) {
+	if account == "" {
+		return 0, ErrNoLink
+	}
+	ctx, cancel := l.ctx(ctx)
+	defer cancel()
+	resp, err := l.C.GetActiveLinkByAccount(ctx, &accountv1.GetActiveLinkByAccountRequest{
+		Namespace: l.Namespace, AccountId: account,
+	})
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return 0, ErrNoLink
+		}
+		return 0, err
+	}
+	pid, err := l.parseSubject(resp.GetSubjectId())
+	if err != nil || pid == 0 {
+		return 0, ErrNoLink
+	}
+	return pid, nil
 }

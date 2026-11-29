@@ -69,9 +69,14 @@ func registerCommonSecureServerProtocols() {
 	messagingProtocol := messaging.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(messagingProtocol)
 	commonmessaging.NewCommonProtocol(messagingProtocol).SetManager(globals.MessagingManager)
+	if globals.CoreMessaging != nil {
+		globals.CoreMessaging.Install(messagingProtocol, globals.MessagingManager)
+	}
 
 	globals.MessagingManager.ValidateMessage = globals.ValidateUserMessage
-	globals.MessagingManager.ProcessMessage = local_messaging_database.ProcessMessage
+	if globals.CoreMessaging == nil {
+		globals.MessagingManager.ProcessMessage = local_messaging_database.ProcessMessage
+	}
 	globals.MessagingManager.MatchmakingManager = globals.MatchmakingManager
 
 	natTraversalProtocol := nattraversal.NewProtocol()
