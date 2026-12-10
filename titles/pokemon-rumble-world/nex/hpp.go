@@ -7,13 +7,14 @@ import (
 
 	"github.com/openpak/nex/titles/pokemon-rumble-world/globals"
 
+	nexhost "github.com/openpak/nex"
 	nex "github.com/PretendoNetwork/nex-go/v2"
 )
 
 func StartHPPServer() {
 	globals.HPPServer = nex.NewHPPServer()
 	globals.HPPServer.LibraryVersions().SetDefault(nex.NewLibraryVersion(2, 4, 1))
-	globals.HPPServer.SetAccessKey("REDACTED_NEX_KEY")
+	globals.HPPServer.SetAccessKey(nexhost.ResolveAccessKey("pokemon-rumble-world"))
 	globals.HPPServer.AccountDetailsByPID = globals.AccountDetailsByPID
 	globals.HPPServer.AccountDetailsByUsername = globals.AccountDetailsByUsername
 

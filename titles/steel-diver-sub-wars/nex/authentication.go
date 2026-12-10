@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	nex "github.com/PretendoNetwork/nex-go/v2"
 	"github.com/openpak/nex/titles/steel-diver-sub-wars/globals"
 )
@@ -22,7 +23,7 @@ func StartAuthenticationServer() {
 
 	globals.AuthenticationServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 7, 0))
 	globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = true
-	globals.AuthenticationServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.AuthenticationServer.AccessKey = nexhost.ResolveAccessKey("steel-diver-sub-wars")
 
 	globals.AuthenticationEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

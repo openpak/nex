@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/encryption"
 	"github.com/openpak/nex/titles/resident-evil-the-mercenaries-3d/globals"
@@ -22,7 +23,7 @@ func StartAuthenticationServer() {
 	globals.AuthenticationServer.BindPRUDPEndPoint(globals.AuthenticationEndpoint)
 
 	globals.AuthenticationServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(1, 1, 0))
-	globals.AuthenticationServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.AuthenticationServer.AccessKey = nexhost.ResolveAccessKey("resident-evil-the-mercenaries-3d")
 	globals.AuthenticationServer.SetFragmentSize(962)
 	globals.AuthenticationServer.PRUDPV0Settings.LegacyConnectionSignature = true
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/openpak/nex/titles/terraria/globals"
 )
@@ -22,7 +23,7 @@ func StartSecureServer() {
 	globals.SecureServer.BindPRUDPEndPoint(globals.SecureEndpoint)
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 8, 3))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("terraria")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

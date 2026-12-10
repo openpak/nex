@@ -20,6 +20,7 @@
 package nexhost
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -152,6 +153,9 @@ func FromEnvWith(base Config) Config {
 	c.Title = env("NEX_TITLE", c.Title)
 	c.PortBase = atoiOr(os.Getenv("NEX_PORT_BASE"), c.PortBase)
 	c.AccessKey = env("NEX_ACCESS_KEY", c.AccessKey)
+	if c.AccessKey == "" && c.Title != "" {
+		c.AccessKey = ResolveAccessKey(c.Title)
+	}
 	c.Version = env("NEX_VERSION", c.Version)
 	c.SecureHost = env("NEX_SECURE_HOST", c.SecureHost)
 	c.StationScheme = env("NEX_STATION_SCHEME", c.StationScheme)
@@ -595,4 +599,31 @@ func (h *Host) listen(server *nex.PRUDPServer, port int, transport string) {
 	default:
 		server.Listen(port)
 	}
+}
+
+// ResolveAccessKey returns a title's NEX access key from NEX_ACCESS_KEY,
+// NEX_ACCESS_KEY_<SLUG>, or NEX_ACCESS_KEYS_FILE (default /data/access-keys.json).
+func ResolveAccessKey(title string) string {
+	if k := strings.TrimSpace(os.Getenv("NEX_ACCESS_KEY")); k != "" {
+		return k
+	}
+	if title != "" {
+		envName := "NEX_ACCESS_KEY_" + strings.ToUpper(strings.ReplaceAll(title, "-", "_"))
+		if k := strings.TrimSpace(os.Getenv(envName)); k != "" {
+			return k
+		}
+	}
+	path := strings.TrimSpace(os.Getenv("NEX_ACCESS_KEYS_FILE"))
+	if path == "" {
+		path = "/data/access-keys.json"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	var m map[string]string
+	if json.Unmarshal(b, &m) != nil {
+		return ""
+	}
+	return strings.TrimSpace(m[title])
 }

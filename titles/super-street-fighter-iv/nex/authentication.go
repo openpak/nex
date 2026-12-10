@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/encryption"
 	"github.com/openpak/nex/titles/super-street-fighter-iv/globals"
@@ -27,7 +28,7 @@ func StartAuthenticationServer() {
 	globals.AuthenticationServer.SessionKeyLength = 16
 	globals.AuthenticationServer.PRUDPV0Settings.EncryptedConnect = true
 	globals.AuthenticationServer.PRUDPV0Settings.LegacyConnectionSignature = true
-	globals.AuthenticationServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.AuthenticationServer.AccessKey = nexhost.ResolveAccessKey("super-street-fighter-iv")
 
 	globals.AuthenticationEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

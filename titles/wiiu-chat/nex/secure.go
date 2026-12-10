@@ -24,7 +24,7 @@ func StartSecureServer() {
 
 	// Technically this title is 3.4.2; however, it uses older-style structures and is therefore defined here as 3.3.2
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 3, 2))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("wiiu-chat")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

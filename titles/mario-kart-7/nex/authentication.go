@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/openpak/nex/titles/mario-kart-7/globals"
 )
@@ -23,7 +24,7 @@ func StartAuthenticationServer() {
 	globals.AuthenticationServer.BindPRUDPEndPoint(globals.AuthenticationEndpoint)
 
 	globals.AuthenticationServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(2, 4, 3))
-	globals.AuthenticationServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.AuthenticationServer.AccessKey = nexhost.ResolveAccessKey("mario-kart-7")
 
 	globals.AuthenticationEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

@@ -24,7 +24,7 @@ func StartSecureServer() {
 	globals.SecureServer.BindPRUDPEndPoint(globals.SecureEndpoint)
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 10, 1))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("animal-crossing-new-leaf")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

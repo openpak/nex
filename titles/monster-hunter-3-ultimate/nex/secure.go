@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/openpak/nex/titles/monster-hunter-3-ultimate/database"
 	"github.com/openpak/nex/titles/monster-hunter-3-ultimate/globals"
+	nexhost "github.com/openpak/nex"
 	"github.com/PretendoNetwork/nex-go/v2"
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	match_making_database "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making/database"
@@ -23,7 +24,7 @@ func StartSecureServer() {
 	globals.SecureServer.PRUDPV1Settings.LegacyConnectionSignature = true
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 0, 5))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("monster-hunter-3-ultimate")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

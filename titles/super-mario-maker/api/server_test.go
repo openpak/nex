@@ -126,12 +126,14 @@ func TestKeyRequired(t *testing.T) {
 }
 
 func TestCourseFieldsAndDifficulty(t *testing.T) {
+	t.Setenv("SMM_COURSE_CODE_KEY", "00000001")
+	code := CourseCode(943270)
 	s := &Server{Store: newFake(), Key: "k"}
-	rec, m := do(t, s.Handler(), "GET", "/v1/courses/4348-0000-000E-64A6", "", "k")
+	rec, m := do(t, s.Handler(), "GET", "/v1/courses/"+code, "", "k")
 	if rec.Code != 200 {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
-	if m["id"] != "4348-0000-000E-64A6" || m["data_id"].(float64) != 943270 || m["maker_id"] != "7" || m["difficulty"] != "easy" {
+	if m["id"] != code || m["data_id"].(float64) != 943270 || m["maker_id"] != "7" || m["difficulty"] != "easy" {
 		t.Errorf("course = %v", m)
 	}
 	_, m = do(t, s.Handler(), "GET", "/v1/courses/950491", "", "k")
@@ -198,13 +200,15 @@ func TestThumbnail(t *testing.T) {
 }
 
 func TestBookmarkRoundTrip(t *testing.T) {
+	t.Setenv("SMM_COURSE_CODE_KEY", "00000001")
+	code := CourseCode(943270)
 	f := newFake()
 	s := &Server{Store: f, Key: "k"}
 	h := s.Handler()
 
 	// * By NNID, case-insensitive; the same course twice is one bookmark
 	for i := 0; i < 2; i++ {
-		if rec, _ := do(t, h, "PUT", "/v1/bookmarks", `{"nnid":"Luigi","course":"4348-0000-000E-64A6"}`, "k"); rec.Code != 200 {
+		if rec, _ := do(t, h, "PUT", "/v1/bookmarks", `{"nnid":"Luigi","course":"`+code+`"}`, "k"); rec.Code != 200 {
 			t.Fatalf("put %d: %s", rec.Code, rec.Body)
 		}
 	}
@@ -228,7 +232,7 @@ func TestBookmarkRoundTrip(t *testing.T) {
 	for body, want := range map[string]int{
 		`{"nnid":"nobody","course":"943270"}`:   404, // never played, no maker profile
 		`{"pid":9,"course":"31337"}`:            404, // no such course
-		`{"pid":9,"course":"4348-0000-000E-0"}`: 400,
+		`{"pid":9,"course":"0000-0000-000E-0"}`: 400,
 		`{"course":"943270"}`:                   400,
 		`not json`:                              400,
 	} {

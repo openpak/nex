@@ -23,7 +23,7 @@ func StartSecureServer() {
 	globals.SecureServer.ByteStreamSettings.UseStructureHeader = true
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 8, 3))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("super-mario-maker")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

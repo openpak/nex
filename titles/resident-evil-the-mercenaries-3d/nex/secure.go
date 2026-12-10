@@ -27,7 +27,7 @@ func StartSecureServer() {
 	globals.SecureServer.BindPRUDPEndPoint(globals.SecureEndpoint)
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(1, 1, 0))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("resident-evil-the-mercenaries-3d")
 	globals.SecureServer.SessionKeyLength = 16
 	globals.SecureServer.SetFragmentSize(962)
 	globals.SecureServer.PRUDPV0Settings.LegacyConnectionSignature = true

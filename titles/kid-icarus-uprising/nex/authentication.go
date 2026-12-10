@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	nex "github.com/PretendoNetwork/nex-go/v2"
 	"github.com/openpak/nex/titles/kid-icarus-uprising/globals"
 )
@@ -24,7 +25,7 @@ func StartAuthenticationServer() {
 	globals.AuthenticationServer.ByteStreamSettings.UseStructureHeader = false
 
 	globals.AuthenticationServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(2, 6, 0))
-	globals.AuthenticationServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.AuthenticationServer.AccessKey = nexhost.ResolveAccessKey("kid-icarus-uprising")
 
 	globals.AuthenticationEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

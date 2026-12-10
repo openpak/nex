@@ -24,6 +24,7 @@ func defaults(c *nexhost.Config) { c.Transport = "udp" }
 
 // Run maps the Config onto upstream's environment, then starts upstream's servers.
 func Run(cfg nexhost.Config) error {
+	setenv("NEX_ACCESS_KEY", cfg.AccessKey)
 	// Rewards: count online sessions (two players sharing a gathering for 3 minutes).
 	nexhost.WatchSessions(cfg, "brawl_sessions.wiiu", "wiiu")
 	setenv("PN_SSBWIIU_ACCOUNT_GRPC_API_KEY", cfg.AccountGRPCKey)

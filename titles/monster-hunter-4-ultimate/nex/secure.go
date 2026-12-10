@@ -24,7 +24,7 @@ func StartSecureServer() {
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 6, 1))
 	globals.SecureServer.ByteStreamSettings.UseStructureHeader = true
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("monster-hunter-4-ultimate")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

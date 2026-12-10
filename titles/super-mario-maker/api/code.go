@@ -7,19 +7,23 @@ import (
 	"crypto/md5"
 	"encoding/binary"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 )
 
 // accessKey is Super Mario Maker's NEX access key. The course code checksum is keyed with the
 // MD5 of it (NintendoClients wiki, "Data Store Codes", Super Mario Maker, MIT).
-const accessKey = "REDACTED_NEX_KEY"
 
 // maxDataID is the largest data ID a course code can carry: 48 bits (constants in
 // database/init_postgres.go explain why the sequence stays below it).
 const maxDataID = 1<<48 - 1
 
 func checksum(dataID uint64) uint16 {
+	accessKey := strings.TrimSpace(os.Getenv("SMM_COURSE_CODE_KEY"))
+	if accessKey == "" {
+		accessKey = strings.TrimSpace(os.Getenv("NEX_ACCESS_KEY"))
+	}
 	key := md5.Sum([]byte(accessKey))
 	var data [8]byte
 	binary.LittleEndian.PutUint64(data[:], dataID)

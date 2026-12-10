@@ -25,6 +25,7 @@ func defaults(c *nexhost.Config) { c.Transport = "udp" }
 
 // Run maps the Config onto upstream's environment, then starts upstream's servers.
 func Run(cfg nexhost.Config) error {
+	setenv("NEX_ACCESS_KEY", cfg.AccessKey)
 	// Rewards: count online sessions (two players sharing a gathering for 3 minutes).
 	nexhost.WatchSessions(cfg, "game_sessions.monster-hunter-3-ultimate", "wiiu")
 	setenv("PN_MH3U_ACCOUNT_GRPC_API_KEY", cfg.AccountGRPCKey)

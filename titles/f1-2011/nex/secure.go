@@ -23,7 +23,7 @@ func StartSecureServer() {
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(2, 0, 0))
 	globals.SecureServer.SetFragmentSize(900)
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("f1-2011")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

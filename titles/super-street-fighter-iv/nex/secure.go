@@ -28,7 +28,7 @@ func StartSecureServer() {
 	globals.SecureServer.SessionKeyLength = 16
 	globals.SecureServer.PRUDPV0Settings.EncryptedConnect = true
 	globals.SecureServer.PRUDPV0Settings.LegacyConnectionSignature = true
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("super-street-fighter-iv")
 
 	globals.SecureEndpoint.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

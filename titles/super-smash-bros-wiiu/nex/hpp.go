@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 
+	nexhost "github.com/openpak/nex"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/types"
 	datastore "github.com/PretendoNetwork/nex-protocols-go/v2/datastore"
@@ -48,7 +49,7 @@ func StartHPPServer() {
 	globals.HPPServer.AccountDetailsByUsername = globals.AccountDetailsByUsername
 
 	// TODO: does hpp actually need access keys?
-	globals.HPPServer.SetAccessKey("REDACTED_NEX_KEY")
+	globals.HPPServer.SetAccessKey(nexhost.ResolveAccessKey("super-smash-bros-wiiu"))
 
 	globals.HPPServer.OnData(func(packet nex.PacketInterface) {
 		request := packet.RMCMessage()

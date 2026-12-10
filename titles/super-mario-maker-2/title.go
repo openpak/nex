@@ -103,6 +103,5 @@ func storeError(code uint32, err error) *nex.Error {
 var Title = nexhost.Title{Name: "super-mario-maker-2", Defaults: defaults, Register: Register}
 
 func defaults(c *nexhost.Config) {
-	c.AccessKey = "REDACTED_NEX_KEY"
 	c.Version = "4.0.0"
 }

@@ -23,7 +23,7 @@ func StartSecureServer() {
 	globals.SecureServer.BindPRUDPEndPoint(globals.SecureEndpoint)
 
 	globals.SecureServer.LibraryVersions.SetDefault(nex.NewLibraryVersion(3, 3, 0))
-	globals.SecureServer.AccessKey = "REDACTED_NEX_KEY"
+	globals.SecureServer.AccessKey = nexhost.ResolveAccessKey("pokemon-gen6")
 
 	globals.SubscriptionTimeline = make(globals.SubscriptionDataTimeline)
 	globals.SubscriptionTargets = make(globals.SubscriptionDataTargets)
