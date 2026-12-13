@@ -60,8 +60,8 @@ course; the owner's ranking time on that course is shown next to it in the API.
 ## Communities
 
 Mario Kart 7 communities are persistent gatherings (MatchmakeExtension), capped at 8 per
-player here (`PersistentGatheringCreationMax`, from upstream). They are matchmaking records, not
-leaderboards, so the read API has no tournaments for MK7 (`/api/v1/tournaments` is 404). The
+player here (`PersistentGatheringCreationMax`, from upstream). The read API lists public communities at
+`/api/v1/tournaments`. These matchmaking records have no seasonal scores. The
 search/creation methods are the common matchmaking implementation and stay as upstream wrote them.
 
 ## Console test needed

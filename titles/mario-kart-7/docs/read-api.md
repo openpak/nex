@@ -7,6 +7,7 @@ errors are `{"error": "..."}` with 400/404/503/501.
 
 | Endpoint | Returns |
 | --- | --- |
+| `GET /api/v1/tournaments`, `GET /api/v1/tournaments/{id}` | Public community list and detail with ID, name, owner and participant count |
 | `GET /api/v1/courses` | `{items:[{course, ranked, ghosts}]}` |
 | `GET /api/v1/courses/{n}/rankings` | fastest first, `{rank, player, time_ms, time, updated}` (also `score` = time_ms) |
 | `GET /api/v1/courses/{n}/ghosts?owner=` | ghost objects of a course |
@@ -19,4 +20,4 @@ when the owner has a ranking time on that course. No `name` on rankings: the pla
 name is in the common data blob, whose layout is unknown (see `README.md`).
 
 `course` is the ranking category the game sends (INFERRED to be the course; a console capture
-settles it). There are no tournaments (communities are matchmaking records).
+settles it). The tournament routes return registered open communities and official communities with no password. They have no season leaderboard.

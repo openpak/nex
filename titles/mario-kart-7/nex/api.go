@@ -103,6 +103,7 @@ var errAPINotFound = errors.New("not found")
 
 // apiStore is the data the handlers need. The Postgres implementation is pgAPI.
 type apiStore interface {
+	Communities(ctx context.Context, id uint64, limit, offset int) ([]community, int, error)
 	Object(ctx context.Context, id uint64) (apiObject, error)
 	Ghosts(ctx context.Context, course int, owner string, limit, offset int) ([]apiObject, int, error)
 	Rankings(ctx context.Context, course, limit, offset int) ([]apiRank, int, error)
@@ -127,6 +128,8 @@ func newAPI(store apiStore, bodies apiBodies) http.Handler {
 	a.mux.HandleFunc("GET /api/v1/courses/{course}/ghosts", a.ghosts)
 	a.mux.HandleFunc("GET /api/v1/courses/{course}/rankings", a.rankings)
 	a.mux.HandleFunc("GET /api/v1/players/{pid}/rankings", a.playerRankings)
+	a.mux.HandleFunc("GET /api/v1/tournaments", a.communities)
+	a.mux.HandleFunc("GET /api/v1/tournaments/{id}", a.communities)
 	return a
 }
 

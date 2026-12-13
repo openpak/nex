@@ -238,8 +238,8 @@ func TestPostgresAPI(t *testing.T) {
 	if hl[0].YouTubeID != "" {
 		t.Fatalf("no video table yet, got %q", hl[0].YouTubeID)
 	}
-	mustExec(`CREATE TABLE mk8.mktv_videos (data_id bigint PRIMARY KEY, owner_pid numeric(20) NOT NULL, status text NOT NULL, youtube_id text)`)
-	mustExec(`INSERT INTO mk8.mktv_videos VALUES (1, 1800000005, 'uploaded', 'dQw4w9WgXcQ'), (2, 1800000005, 'failed', 'zzzzzzzzzzz')`)
+	mustExec(youtubeSchema)
+	mustExec(`INSERT INTO mk8.mktv_videos (data_id, owner_pid, status, youtube_id) VALUES (1, 1800000005, 'uploaded', 'dQw4w9WgXcQ'), (2, 1800000005, 'failed', 'zzzzzzzzzzz')`)
 	if hl, _, _ = p.Highlights(ctx, "", 10, 0); hl[0].YouTubeID != "dQw4w9WgXcQ" {
 		t.Fatalf("uploaded video id missing: %+v", hl[0])
 	}

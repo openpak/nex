@@ -93,8 +93,8 @@ func TestAPINotFoundAndStoreDown(t *testing.T) {
 	if c := get(t, h, "/api/v1/objects/9").Code; c != 404 {
 		t.Errorf("missing object: %d", c)
 	}
-	if c := get(t, h, "/api/v1/tournaments").Code; c != 404 {
-		t.Errorf("MK7 has no tournaments, got %d", c)
+	if c := get(t, h, "/api/v1/tournaments/99").Code; c != 404 {
+		t.Errorf("missing community, got %d", c)
 	}
 	down := newAPI(&fakeStore{err: errors.New("pq: boom")}, nil)
 	w := get(t, down, "/api/v1/courses/1/ghosts")
@@ -260,5 +260,55 @@ func TestPostgres(t *testing.T) {
 	}
 	if _, total, _ := p.Ghosts(ctx, 4, "1800000099", 10, 0); total != 0 {
 		t.Fatalf("owner filter: %d", total)
+	}
+}
+
+func (f *fakeStore) Communities(_ context.Context, id uint64, limit, offset int) ([]community, int, error) {
+	if id > 1 {
+		return nil, 0, f.err
+	}
+	return []community{{ID: 1, Name: "Public"}}, 1, f.err
+}
+func TestCommunityRoutes(t *testing.T) {
+	h := newAPI(&fakeStore{}, nil)
+	for suffix, code := range map[string]int{"": 200, "/1": 200, "/0": 404, "/2": 404, "/invalid": 400, "?offset=-1": 400} {
+		w := get(t, h, "/api/v1/tournaments"+suffix)
+		if w.Code != code || (code == 200 && !strings.Contains(w.Body.String(), "Public")) {
+			t.Fatal(suffix, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestCommunityVisibility(t *testing.T) {
+	dsn := os.Getenv("MK7_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("MK7_TEST_DATABASE_URL not set")
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	// Roll back the isolated test schema when this connection closes.
+	_, err = db.Exec(`BEGIN; CREATE SCHEMA matchmaking;
+ CREATE TABLE matchmaking.gatherings AS SELECT id, 42 AS owner_pid,'Public' AS description, ARRAY[1,2] AS participants,
+ id!=5 AS registered,'PersistentGathering' AS type,
+ CASE id WHEN 2 THEN 98 WHEN 3 THEN 96 WHEN 6 THEN 97 WHEN 7 THEN 97 ELSE 8 END AS participation_policy FROM generate_series(1,7) id;
+ CREATE TABLE matchmaking.persistent_gatherings AS SELECT id,CASE WHEN id=4 THEN 'secret' ELSE '' END AS password,
+ CASE WHEN id=7 THEN 2 ELSE 1 END AS community_type FROM generate_series(1,7) id;`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Exec("ROLLBACK")
+	h := newAPI(&pgAPI{db: db}, nil)
+	w := get(t, h, "/api/v1/tournaments?limit=1&offset=1")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"total":2`) || !strings.Contains(w.Body.String(), `"id":1`) {
+		t.Fatal(w.Body.String())
+	}
+	for _, id := range []string{"2", "3", "4", "5", "6"} {
+		if get(t, h, "/api/v1/tournaments/"+id).Code != 404 {
+			t.Fatal(id)
+		}
 	}
 }
