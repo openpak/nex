@@ -19,6 +19,7 @@ var ok, failed, requests, properties atomic.Uint64
 
 func NewCommonProtocol(p nat.Interface) *common.CommonProtocol {
 	c := common.NewCommonProtocol(p)
+	installProbe(p)
 	c.OnAfterReportNATProperties = func(nex.PacketInterface, types.UInt32, types.UInt32, types.UInt32) { properties.Add(1) }
 	c.OnAfterGetRelaySignatureKey = func(nex.PacketInterface) { requests.Add(1) }
 	c.OnAfterReportNATTraversalResult = func(_ nex.PacketInterface, _ types.UInt32, result types.Bool, _ types.UInt32) { record(bool(result)) }

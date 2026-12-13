@@ -128,3 +128,15 @@ client traversal results from titles using the common NAT protocol.
 The callbacks preserve the original wire replies. Terraria's existing
 cross-network station is specific to that adapter. It does not establish a
 general-purpose retail relay for other Wii U or 3DS games.
+
+### Private native relay measurement
+
+The common NAT traversal handler normally declines method 6. A separate
+test process can advertise a measured private listener for ten minutes.
+Set NEX_TITLE to the exact title slug and NEX_NATIVE_PROBE to a JSON object
+with title, mode, address, port, address_type and game_server_id. Configure
+the receiving UDP listener separately. Only matching slugs, private or
+loopback IPv4, ports above 1023 and nonzero mode and server ID are accepted.
+Invalid settings leave the default handler in place. No forwarding or game
+compatibility is implied by a method 6 request. Unset the variable and restart
+the test process to return to the default immediately.
