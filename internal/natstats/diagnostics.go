@@ -36,7 +36,7 @@ func record(result bool) {
 	}
 }
 func Mount(mux *http.ServeMux, title string) {
-	mux.HandleFunc("GET /internal/network", func(w http.ResponseWriter, r *http.Request) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
 		key := os.Getenv("NEX_DIAGNOSTICS_KEY")
 		if len(key) < 32 || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+key)) != 1 {
 			http.NotFound(w, r)
@@ -45,5 +45,7 @@ func Mount(mux *http.ServeMux, title string) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
 		json.NewEncoder(w).Encode(map[string]any{"title": title, "transport": "nex", "counters": map[string]uint64{"punch_ok": ok.Load(), "punch_failed": failed.Load(), "native_requests": requests.Load(), "properties": properties.Load()}})
-	})
+	}
+	mux.HandleFunc("GET /internal/network", handler)
+	listenLocal(handler)
 }

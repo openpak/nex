@@ -140,3 +140,8 @@ loopback IPv4, ports above 1023 and nonzero mode and server ID are accepted.
 Invalid settings leave the default handler in place. No forwarding or game
 compatibility is implied by a method 6 request. Unset the variable and restart
 the test process to return to the default immediately.
+
+For a containerized staff reader, set NEX_DIAGNOSTICS_SOCKET=1 and mount a
+dedicated, private directory per game at /run/openpak-net. The counters.sock
+Unix socket exposes only the authenticated network counters. The reader needs
+the same mapped UID. Keep the health listener bound to loopback.
