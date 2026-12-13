@@ -1,8 +1,8 @@
 package nex
 
 import (
-	"github.com/openpak/nex/titles/monster-hunter-3-ultimate/globals"
 	"github.com/PretendoNetwork/nex-go/v2/types"
+	"github.com/openpak/nex/titles/monster-hunter-3-ultimate/globals"
 
 	local_matchmaking "github.com/openpak/nex/titles/monster-hunter-3-ultimate/nex/match-making"
 	local_message_delivery "github.com/openpak/nex/titles/monster-hunter-3-ultimate/nex/message-delivery"
@@ -22,8 +22,8 @@ import (
 	commonmatchmakeextension "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension"
 	commonmessagedelivery "github.com/PretendoNetwork/nex-protocols-common-go/v2/message-delivery"
 	commonmessaging "github.com/PretendoNetwork/nex-protocols-common-go/v2/messaging"
-	commonnattraversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	commonsecure "github.com/PretendoNetwork/nex-protocols-common-go/v2/secure-connection"
+	commonnattraversal "github.com/openpak/nex/internal/natstats"
 )
 
 func CreateReportDBRecord(_ types.PID, _ types.UInt32, _ types.QBuffer) error {

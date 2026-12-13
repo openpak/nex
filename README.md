@@ -118,3 +118,13 @@ Live compatibility status: [openpak.org/titles](https://openpak.org/titles)
 AGPL-3.0-only. See [LICENSE](LICENSE).
 
 PRDs: openpak/prds (private)
+
+### NAT traversal diagnostics
+
+Set a dedicated NEX_DIAGNOSTICS_KEY of at least 32 bytes to enable
+GET /internal/network with bearer authorization on the health listener.
+Pakka reads anonymous counts of NAT property reports, relay requests and
+client traversal results from titles using the common NAT protocol.
+The callbacks preserve the original wire replies. Terraria's existing
+cross-network station is specific to that adapter. It does not establish a
+general-purpose retail relay for other Wii U or 3DS games.

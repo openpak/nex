@@ -2,13 +2,13 @@ package nex
 
 import (
 	"github.com/PretendoNetwork/nex-go/v2/types"
-	common_nat_traversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	common_secure "github.com/PretendoNetwork/nex-protocols-common-go/v2/secure-connection"
 	match_making "github.com/PretendoNetwork/nex-protocols-go/v2/match-making"
 	match_making_ext "github.com/PretendoNetwork/nex-protocols-go/v2/match-making-ext"
 	matchmake_extension "github.com/PretendoNetwork/nex-protocols-go/v2/matchmake-extension"
 	nat_traversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
 	secure "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
+	common_nat_traversal "github.com/openpak/nex/internal/natstats"
 	local_globals "github.com/openpak/nex/titles/wiiu-chat/globals"
 	local_match_making "github.com/openpak/nex/titles/wiiu-chat/nex/match-making"
 	local_match_making_ext "github.com/openpak/nex/titles/wiiu-chat/nex/match-making-ext"

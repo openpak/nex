@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/openpak/nex/internal/natstats"
 	"log"
 	"net"
 	"net/http"
@@ -187,6 +188,7 @@ func FromEnvWith(base Config) Config {
 // own internal routes to HealthMux (they are served on the same listener).
 func ServeHealth(addr, title string) error {
 	mux := HealthMux
+	natstats.Mount(mux, title)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprintf(w, "ok %s\n", title)
 	})
@@ -543,6 +545,7 @@ func (h *Host) defaultSecureStationURL() types.StationURL {
 // Run serves /healthz and both PRUDP listeners. It blocks.
 func (h *Host) Run() error {
 	mux := http.NewServeMux()
+	natstats.Mount(mux, h.Config.Title)
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		if h.Config.SingleListener() {
 			fmt.Fprintf(w, "ok %s %s=%d auth-stream=%d secure-stream=%d\n", h.Config.Title,

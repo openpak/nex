@@ -5,7 +5,6 @@ import (
 	common_match_making "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making"
 	common_match_making_ext "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making-ext"
 	common_matchmake_extension "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension"
-	common_nat_traversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	common_ranking "github.com/PretendoNetwork/nex-protocols-common-go/v2/ranking"
 	common_secure "github.com/PretendoNetwork/nex-protocols-common-go/v2/secure-connection"
 	common_utility "github.com/PretendoNetwork/nex-protocols-common-go/v2/utility"
@@ -18,6 +17,7 @@ import (
 	secure "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
 	utility "github.com/PretendoNetwork/nex-protocols-go/v2/utility"
 	"github.com/openpak/nex/internal/coreranking"
+	common_nat_traversal "github.com/openpak/nex/internal/natstats"
 	"github.com/openpak/nex/titles/dr-luigi/database"
 	"github.com/openpak/nex/titles/dr-luigi/globals"
 

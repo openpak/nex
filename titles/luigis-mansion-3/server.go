@@ -29,13 +29,13 @@ import (
 	common_matchmaking "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making"
 	common_matchmaking_ext "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making-ext"
 	common_matchmake_extension "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension"
-	common_nat_traversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	common_utility "github.com/PretendoNetwork/nex-protocols-common-go/v2/utility"
 	matchmaking "github.com/PretendoNetwork/nex-protocols-go/v2/match-making"
 	matchmaking_ext "github.com/PretendoNetwork/nex-protocols-go/v2/match-making-ext"
 	matchmake_extension "github.com/PretendoNetwork/nex-protocols-go/v2/matchmake-extension"
 	nat_traversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
 	utility "github.com/PretendoNetwork/nex-protocols-go/v2/utility"
+	common_nat_traversal "github.com/openpak/nex/internal/natstats"
 
 	_ "github.com/lib/pq"
 )

@@ -2,12 +2,12 @@ package nex
 
 import (
 	"github.com/PretendoNetwork/nex-go/v2/types"
-	commonnattraversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	commonsecure "github.com/PretendoNetwork/nex-protocols-common-go/v2/secure-connection"
 	commonutility "github.com/PretendoNetwork/nex-protocols-common-go/v2/utility"
 	nattraversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
 	secure "github.com/PretendoNetwork/nex-protocols-go/v2/secure-connection"
 	utility "github.com/PretendoNetwork/nex-protocols-go/v2/utility"
+	commonnattraversal "github.com/openpak/nex/internal/natstats"
 	megaranking "github.com/openpak/nex/titles/terraria/database"
 	"github.com/openpak/nex/titles/terraria/globals"
 

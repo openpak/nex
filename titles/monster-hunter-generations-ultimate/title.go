@@ -28,7 +28,6 @@ import (
 	common_match_making_ext "github.com/PretendoNetwork/nex-protocols-common-go/v2/match-making-ext"
 	common_matchmake_extension "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension"
 	common_message_delivery "github.com/PretendoNetwork/nex-protocols-common-go/v2/message-delivery"
-	common_nat_traversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	common_utility "github.com/PretendoNetwork/nex-protocols-common-go/v2/utility"
 	datastore "github.com/PretendoNetwork/nex-protocols-go/v2/datastore"
 	match_making "github.com/PretendoNetwork/nex-protocols-go/v2/match-making"
@@ -41,6 +40,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	common_nat_traversal "github.com/openpak/nex/internal/natstats"
 )
 
 // Register wires the title's protocols onto the shared host.

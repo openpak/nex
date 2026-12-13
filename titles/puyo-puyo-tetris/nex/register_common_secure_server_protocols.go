@@ -21,8 +21,8 @@ import (
 	"github.com/openpak/nex/titles/puyo-puyo-tetris/globals"
 	megaranking "github.com/openpak/nex/titles/puyo-puyo-tetris/ranking"
 
-	commonnattraversal "github.com/PretendoNetwork/nex-protocols-common-go/v2/nat-traversal"
 	nattraversal "github.com/PretendoNetwork/nex-protocols-go/v2/nat-traversal"
+	commonnattraversal "github.com/openpak/nex/internal/natstats"
 
 	matchmakingtypes "github.com/PretendoNetwork/nex-protocols-go/v2/match-making/types"
 )
