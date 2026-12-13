@@ -27,6 +27,8 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/minio/minio-go/v7"
+	"github.com/openpak/nex/internal/coredatastore"
+	"github.com/openpak/nex/titles/mario-kart-7/globals"
 )
 
 const (
@@ -258,7 +260,7 @@ func (a *apiServer) body(w http.ResponseWriter, r *http.Request) {
 	}
 	rc, err := a.bodies(r.Context(), id)
 	if err != nil {
-		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		if errors.Is(err, coredatastore.ErrNoBody) || minio.ToErrorResponse(err).Code == "NoSuchKey" {
 			writeAPIError(w, errAPINotFound)
 			return
 		}
@@ -529,12 +531,17 @@ func StartAPI(db *sql.DB) {
 		return
 	}
 	var bodies apiBodies
-	if client, bucket, err := s3Client(); err == nil && client != nil {
+	pg := &pgAPI{db: db}
+	var store apiStore = pg
+	if ds := globals.CoreDataStore; ds != nil {
+		store = coreGhostAPI{pgAPI: pg, ds: ds}
+		bodies = ds.PublicBody
+	} else if client, bucket, err := s3Client(); err == nil && client != nil {
 		bodies = func(ctx context.Context, id uint64) (io.ReadCloser, error) {
 			return client.GetObject(ctx, bucket, fmt.Sprintf("mk7/objects/%d.bin", id), minio.GetObjectOptions{})
 		}
 	}
-	srv := &http.Server{Addr: addr, Handler: newAPI(&pgAPI{db: db}, bodies), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: newAPI(store, bodies), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		log.Printf("[mario-kart-7] read API on %s", addr)
 		if err := srv.ListenAndServe(); err != nil {

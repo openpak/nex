@@ -193,6 +193,11 @@ func TestPostgres(t *testing.T) {
 	if err := rk.UploadCommonData(1800000005, 5, []byte("mii")); err != nil {
 		t.Fatal(err)
 	}
+	core := coreGhostAPI{pgAPI: &pgAPI{db: db}, ds: &testGhosts{}}
+	cs, err := core.Courses(context.Background())
+	if err != nil || len(cs) != 2 || cs[0] != (apiCourse{Course: 4, Ranked: 3, Ghosts: 1}) || cs[1].Ranked != 1 {
+		t.Fatalf("core courses: %+v %v", cs, err)
+	}
 	page, err := rk.Page(4, 0, false, 0, 10)
 	if err != nil || len(page) != 3 || page[0].PID != 1800000005 || page[0].Rank != 1 || string(page[0].CommonData) != "mii" ||
 		page[1].PID != 1800000007 || page[2].Scores[0] != 88000 || page[2].Rank != 3 {
