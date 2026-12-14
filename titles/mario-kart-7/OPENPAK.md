@@ -39,3 +39,11 @@ Mario Kart 7 v1.1 uses NEX 2.4.3 LoginEx, RequestTicket and then
 SecureConnection Register (method 1). The library calls this last method
 insecure because it carries no second token. Enable it only on the
 ticket-protected secure endpoint. Keep plain Login disabled.
+
+### DataStore V1
+
+With core DataStore enabled, methods 1–3 prepare a download, prepare a
+form upload and complete an upload. They use 32-bit object IDs. An ID
+outside that range fails rather than wrapping. V1 posts have no persistence
+slot. The client also prepares an upload while entering Online Multiplayer,
+so a method 2 request alone is insufficient evidence of a ghost upload.

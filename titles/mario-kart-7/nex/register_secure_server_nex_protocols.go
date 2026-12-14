@@ -16,6 +16,7 @@ func registerSecureServerNEXProtocols() {
 		protocol := datastore.NewProtocol()
 		globals.SecureEndpoint.RegisterServiceProtocol(protocol)
 		globals.CoreDataStore.Install(protocol)
+		globals.CoreDataStore.InstallV1Transfers(protocol)
 	} else if err := registerDataStore(globals.SecureEndpoint, database.Postgres, func(uint32) []uint32 { return nil }); err != nil {
 		globals.Logger.Criticalf("DataStore: %v", err)
 	}
