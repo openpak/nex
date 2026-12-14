@@ -1,6 +1,7 @@
 package mk8wiiu
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -12,13 +13,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeStore struct {
-	err    error
-	course int
-	limit  int
-	offset int
+	err          error
+	course       int
+	limit        int
+	offset       int
+	officialOnly bool
 }
 
 func (f *fakeStore) Highlights(_ context.Context, _ string, limit, offset int) ([]apiObject, int, error) {
@@ -44,13 +47,44 @@ func (f *fakeStore) PlayerRankings(context.Context, string) ([]apiPlayerRank, er
 	return nil, f.err
 }
 func (f *fakeStore) Tournaments(_ context.Context, limit, offset int) ([]apiTournament, int, error) {
-	return nil, 0, f.err
+	f.officialOnly = false
+	return []apiTournament{
+		{ID: 20001, Name: "Official Cup", Official: true, RepeatType: 1, GamesetNum: 12, RedTeam: "Fire", BlueTeam: "Ice", TeamScores: []int64{10, 20, 1, 1}},
+		{ID: 20002, Name: "Player Cup", Official: false},
+	}, 2, f.err
+}
+func (f *fakeStore) OfficialTournaments(_ context.Context, limit, offset int) ([]apiTournament, int, error) {
+	f.officialOnly = true
+	return []apiTournament{
+		{ID: 20001, Name: "Official Cup", Official: true, RepeatType: 1, GamesetNum: 12, RedTeam: "Fire", BlueTeam: "Ice", TeamScores: []int64{10, 20, 1, 1}},
+	}, 1, f.err
 }
 func (f *fakeStore) Tournament(_ context.Context, id uint32, season int64, _ int) (apiTournament, error) {
 	if id != 20001 {
 		return apiTournament{}, errAPINotFound
 	}
 	return apiTournament{ID: id, Season: season}, f.err
+}
+func (f *fakeStore) UpsertOfficialCup(_ context.Context, req OfficialCupRequest) (apiTournament, error) {
+	if _, err := req.normalizeAndValidate(); err != nil {
+		return apiTournament{}, err
+	}
+	return apiTournament{ID: 20099, Name: req.Name, Official: true}, nil
+}
+func (f *fakeStore) DeleteOfficialCup(_ context.Context, id uint32) (bool, error) {
+	return id == 20099, nil
+}
+func (f *fakeStore) OfficialCupParticipants(_ context.Context, id uint32, season int64) (CupParticipantsResponse, error) {
+	if id != 20001 {
+		return CupParticipantsResponse{}, errAPINotFound
+	}
+	if season == 0 {
+		season = 1
+	}
+	return CupParticipantsResponse{
+		Game: "mk8", Namespace: "wiiu", EventID: id, Season: season,
+		Participants: []CupParticipant{{Subject: "1800000005", PID: "1800000005", Score: 42}},
+	}, nil
 }
 
 func get(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
@@ -281,5 +315,60 @@ func TestPostgresAPI(t *testing.T) {
 	}
 	if _, err := p.Tournament(ctx, 1, 0, 10); !errors.Is(err, errAPINotFound) {
 		t.Fatalf("missing tournament: %v", err)
+	}
+}
+
+func TestTournamentOfficialAPIAndAdminEndpoints(t *testing.T) {
+	f := &fakeStore{}
+	h := newAPI(f, nil)
+
+	w := get(t, h, "/api/v1/tournaments?official=true")
+	if w.Code != 200 || !f.officialOnly || !strings.Contains(w.Body.String(), `"official":true`) || strings.Contains(w.Body.String(), "Player Cup") {
+		t.Fatalf("official filter failed: %d %s", w.Code, w.Body.String())
+	}
+
+	reqJSON := func(method, path, key string, body any) *httptest.ResponseRecorder {
+		var r io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		}
+		req := httptest.NewRequest(method, path, r)
+		if key != "" {
+			req.Header.Set("X-Internal-Key", key)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	start := time.Date(2030, 5, 1, 0, 0, 0, 0, time.UTC)
+	end := start.Add(48 * time.Hour)
+	cupReq := OfficialCupRequest{
+		Name: "Weekend Cup", Description: "Official", RepeatType: 1, GamesetNum: 12,
+		RedTeam: "Fire", BlueTeam: "Ice", Start: &start, End: &end,
+	}
+
+	// Unset MK8_TOURNAMENT_ADMIN_KEY -> 404.
+	t.Setenv("MK8_TOURNAMENT_ADMIN_KEY", "")
+	if c := reqJSON(http.MethodPost, "/internal/v1/tournaments/validate", "", cupReq).Code; c != http.StatusNotFound {
+		t.Fatalf("unset key validate: want 404, got %d", c)
+	}
+
+	t.Setenv("MK8_TOURNAMENT_ADMIN_KEY", "mk8-secret")
+	if c := reqJSON(http.MethodPost, "/internal/v1/tournaments/validate", "wrong", cupReq).Code; c != http.StatusUnauthorized {
+		t.Fatalf("wrong key: want 401, got %d", c)
+	}
+	if rec := reqJSON(http.MethodPost, "/internal/v1/tournaments/validate", "mk8-secret", cupReq); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("validate: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := reqJSON(http.MethodPut, "/internal/v1/tournaments", "mk8-secret", cupReq); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"id":20099`) {
+		t.Fatalf("upsert: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := reqJSON(http.MethodGet, "/internal/v1/tournaments/20001/participants", "mk8-secret", nil); rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || !strings.Contains(rec.Body.String(), `"namespace":"wiiu"`) {
+		t.Fatalf("participants: %d %q %s", rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
+	}
+	if rec := reqJSON(http.MethodDelete, "/internal/v1/tournaments/20099", "mk8-secret", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"deleted":true`) {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
 	}
 }

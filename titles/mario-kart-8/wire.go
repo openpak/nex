@@ -447,3 +447,39 @@ func parseTournamentMetadata(data []byte) (tournamentMetadata, error) {
 	m.UpdateDate = u32(chunks[11])
 	return m, nil
 }
+
+// encodeTournamentMetadata packs m into MK8's big-endian 0x5a5a chunked format.
+func encodeTournamentMetadata(m tournamentMetadata) []byte {
+	encStr := func(s string) []byte {
+		var b []byte
+		for _, u := range utf16.Encode([]rune(s)) {
+			b = binary.BigEndian.AppendUint16(b, u)
+		}
+		return append(b, 0, 0)
+	}
+	u32 := func(v uint32) []byte {
+		return binary.BigEndian.AppendUint32(nil, v)
+	}
+	blob := []byte{0x5a, 0x5a}
+	chunk := func(id byte, data []byte) {
+		blob = append(blob, id)
+		blob = binary.BigEndian.AppendUint16(blob, uint16(len(data)))
+		blob = append(blob, data...)
+	}
+	chunk(0, []byte{m.Revision})
+	chunk(1, u32(m.Version))
+	chunk(2, encStr(m.Name))
+	chunk(3, []byte{m.IconType})
+	chunk(4, encStr(m.Description))
+	chunk(5, u32(m.RepeatType))
+	chunk(6, u32(m.GamesetNum))
+	if m.RedTeam != "" {
+		chunk(7, encStr(m.RedTeam))
+	}
+	if m.BlueTeam != "" {
+		chunk(8, encStr(m.BlueTeam))
+	}
+	chunk(9, u32(m.BattleTime))
+	chunk(11, u32(m.UpdateDate))
+	return append(blob, 255)
+}

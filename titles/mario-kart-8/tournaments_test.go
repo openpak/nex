@@ -189,3 +189,30 @@ func TestTournamentOwnerCap(t *testing.T) {
 		t.Fatalf("other owner blocked: %v", e)
 	}
 }
+
+func TestSearchWhereDateTimeFilter(t *testing.T) {
+	where0, args0, err := buildSearchWhere(simpleSearchParam{ID: 7})
+	if err != nil || strings.Contains(where0, "start_datetime") || len(args0) != 1 {
+		t.Fatalf("unexpected where without datetime: %q %v err=%v", where0, args0, err)
+	}
+	where1, args1, err := buildSearchWhere(simpleSearchParam{DateTime: 123456})
+	if err != nil || !strings.Contains(where1, "start_datetime <= $") || !strings.Contains(where1, "end_datetime >= $") || len(args1) != 2 {
+		t.Fatalf("unexpected datetime where: %q %v err=%v", where1, args1, err)
+	}
+}
+
+func TestOfficialCupValidation(t *testing.T) {
+	now := goodTournament()
+	_ = now
+	req := OfficialCupRequest{
+		Name:        "Weekend Cup",
+		Description: "Teams 150cc",
+		RedTeam:     "Red",
+		BlueTeam:    "Blue",
+		RepeatType:  1,
+		GamesetNum:  12,
+	}
+	if _, err := req.normalizeAndValidate(); err == nil {
+		t.Fatal("missing start/end accepted")
+	}
+}

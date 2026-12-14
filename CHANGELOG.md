@@ -6,6 +6,11 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.0 - 2026-12-14
+
+- Mario Kart 8 (Wii U) Weekend Cups (`titles/mario-kart-8/`):
+  - Added `encodeTournamentMetadata` (`0x5a5a` chunked UTF-16BE), `p.DateTime` active-window filtering in `searchTournaments`, `official` boolean column with player mutation lock, extended read API fields (`official`, `repeat_type`, `gameset_num`, `icon_type`, `battle_time`, `red_team`, `blue_team`, `start_daytime`/`start_time`/`end_daytime`/`end_time`, `team_scores`) + `?official=true` filter, `MK8_TOURNAMENT_ADMIN_KEY`-gated `/internal/v1/tournaments/{validate,,{id},{id}/participants}`, and namespaced Rewards key `mk8:<id>:<season>`.
+
 ## v1.24.0 - 2026-12-14
 
 - Splatoon (Wii U) Rewards wiring (`titles/splatoon/nex/competition.go`): namespace `splatfests_joined`

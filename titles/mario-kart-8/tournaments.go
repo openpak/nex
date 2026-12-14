@@ -69,8 +69,10 @@ CREATE TABLE IF NOT EXISTS mk8.tournaments (
 	total_participants bigint NOT NULL DEFAULT 0,
 	season_id bigint NOT NULL DEFAULT 1,
 	name text NOT NULL DEFAULT '', description text NOT NULL DEFAULT '',
+	official boolean NOT NULL DEFAULT false,
 	created timestamptz NOT NULL DEFAULT now(), updated timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE mk8.tournaments ADD COLUMN IF NOT EXISTS official boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS mk8.tournament_scores (
 	tournament_id bigint NOT NULL REFERENCES mk8.tournaments(id) ON DELETE CASCADE,
 	season_id bigint NOT NULL,
@@ -266,7 +268,7 @@ func (t *tournamentStore) create(owner uint64, o simpleSearchObject) (uint32, *n
 
 // update replaces a tournament's attributes, metadata and schedule. Only its owner may; the
 // community id and code are fixed at creation (a changed code would orphan players' links).
-// The owner check is part of the UPDATE, so it cannot race a delete.
+// Official Weekend Cups cannot be altered via the player NEX path.
 func (t *tournamentStore) update(id uint32, owner uint64, o simpleSearchObject) *nex.Error {
 	if nexErr := verifyTournament(o); nexErr != nil {
 		return nexErr
@@ -274,7 +276,7 @@ func (t *tournamentStore) update(id uint32, owner uint64, o simpleSearchObject) 
 	meta, _ := parseTournamentMetadata(o.Metadata)
 	res, err := t.db.Exec(`UPDATE mk8.tournaments SET attributes=$3, metadata=$4, start_daytime=$5, end_daytime=$6,
 			start_time=$7, end_time=$8, start_datetime=$9, end_datetime=$10, name=$11, description=$12, updated=now()
-		WHERE id=$1 AND owner_pid=$2`,
+		WHERE id=$1 AND owner_pid=$2 AND NOT official`,
 		int64(id), fmt.Sprint(owner), int64s(o.Attributes), o.Metadata, int64(o.DateTime.StartDaytime), int64(o.DateTime.EndDaytime),
 		int64(o.DateTime.StartTime), int64(o.DateTime.EndTime), fmt.Sprint(o.DateTime.StartDateTime), fmt.Sprint(o.DateTime.EndDateTime),
 		meta.Name, meta.Description)
@@ -284,9 +286,10 @@ func (t *tournamentStore) update(id uint32, owner uint64, o simpleSearchObject) 
 	return t.ownerResult(res, id)
 }
 
-// delete removes a tournament and (by cascade) its scores. Only its owner may.
+// delete removes a tournament and (by cascade) its scores. Only its owner may;
+// official Weekend Cups are protected against player deletion.
 func (t *tournamentStore) delete(id uint32, owner uint64) *nex.Error {
-	res, err := t.db.Exec(`DELETE FROM mk8.tournaments WHERE id=$1 AND owner_pid=$2`, int64(id), fmt.Sprint(owner))
+	res, err := t.db.Exec(`DELETE FROM mk8.tournaments WHERE id=$1 AND owner_pid=$2 AND NOT official`, int64(id), fmt.Sprint(owner))
 	if err != nil {
 		return storeError(err)
 	}
@@ -298,25 +301,21 @@ func (t *tournamentStore) ownerResult(res sql.Result, id uint32) *nex.Error {
 	if n, _ := res.RowsAffected(); n > 0 {
 		return nil
 	}
-	var one int
-	err := t.db.QueryRow(`SELECT 1 FROM mk8.tournaments WHERE id=$1`, int64(id)).Scan(&one)
+	var official bool
+	err := t.db.QueryRow(`SELECT official FROM mk8.tournaments WHERE id=$1`, int64(id)).Scan(&official)
 	if err == sql.ErrNoRows {
 		return nex.NewError(nex.ResultCodes.Core.InvalidIndex, "no such tournament")
 	}
 	if err != nil {
 		return storeError(err)
 	}
+	if official {
+		return nex.NewError(nex.ResultCodes.Core.AccessDenied, "official tournament cannot be modified")
+	}
 	return nex.NewError(nex.ResultCodes.Core.AccessDenied, "not the tournament's owner")
 }
 
-func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnection, out *nex.ByteStreamOut) *nex.Error {
-	p, err := readSimpleSearchParam(in)
-	if err != nil {
-		return invalid("%v", err)
-	}
-	if len(p.CommunityCode) > 12 || p.Range.Length > 100 {
-		return invalid("search param out of range")
-	}
+func buildSearchWhere(p simpleSearchParam) (string, []any, *nex.Error) {
 	where, args := []string{"true"}, []any{}
 	add := func(cond string, v any) {
 		args = append(args, v)
@@ -331,6 +330,11 @@ func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnecti
 	if p.CommunityCode != "" {
 		add("community_code = $%d", p.CommunityCode)
 	}
+	if p.DateTime != 0 {
+		dt := fmt.Sprint(p.DateTime)
+		add("(start_datetime = 0 OR start_datetime <= $%d::numeric)", dt)
+		add("(end_datetime = 0 OR end_datetime >= $%d::numeric)", dt)
+	}
 	ops := map[uint32]string{1: "=", 2: ">", 3: "<", 4: ">=", 5: "<="}
 	for i, c := range p.Conditions {
 		if c.Operator == 0 {
@@ -338,17 +342,32 @@ func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnecti
 		}
 		op, ok := ops[c.Operator]
 		if !ok {
-			return invalid("unknown search operator %d", c.Operator)
+			return "", nil, invalid("unknown search operator %d", c.Operator)
 		}
 		args = append(args, int64(c.Value))
 		where = append(where, fmt.Sprintf("attributes[%d] %s $%d", i+1, op, len(args)))
+	}
+	return strings.Join(where, " AND "), args, nil
+}
+
+func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnection, out *nex.ByteStreamOut) *nex.Error {
+	p, err := readSimpleSearchParam(in)
+	if err != nil {
+		return invalid("%v", err)
+	}
+	if len(p.CommunityCode) > 12 || p.Range.Length > 100 {
+		return invalid("search param out of range")
+	}
+	whereSQL, args, nexErr := buildSearchWhere(p)
+	if nexErr != nil {
+		return nexErr
 	}
 	limit := p.Range.Length
 	if limit == 0 {
 		limit = 100
 	}
-	rows, err := s.db.Query(`SELECT `+tournamentColumns+` FROM mk8.tournaments WHERE `+strings.Join(where, " AND ")+
-		fmt.Sprintf(` ORDER BY id OFFSET %d LIMIT %d`, p.Range.Offset, limit), args...)
+	rows, err := s.db.Query(`SELECT `+tournamentColumns+` FROM mk8.tournaments WHERE `+whereSQL+
+		fmt.Sprintf(` ORDER BY official DESC, id OFFSET %d LIMIT %d`, p.Range.Offset, limit), args...)
 	if err != nil {
 		return storeError(err)
 	}

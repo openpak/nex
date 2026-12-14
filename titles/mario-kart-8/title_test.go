@@ -49,6 +49,15 @@ func TestTournamentMetadata(t *testing.T) {
 	if verifyTournament(simpleSearchObject{Attributes: make([]uint32, 19)}) == nil {
 		t.Fatal("19 attributes accepted")
 	}
+	want := tournamentMetadata{
+		Name: "Weekend Cup", Description: "150cc teams", RedTeam: "Fire", BlueTeam: "Ice",
+		Revision: 1, IconType: 3, RepeatType: 1, GamesetNum: 12, BattleTime: 180, UpdateDate: 42, Version: 2,
+	}
+	enc := encodeTournamentMetadata(want)
+	dec, err := parseTournamentMetadata(enc)
+	if err != nil || dec != want {
+		t.Fatalf("metadata round-trip mismatch: got %+v err=%v", dec, err)
+	}
 }
 
 func TestCompetitionInfoWrites(t *testing.T) {

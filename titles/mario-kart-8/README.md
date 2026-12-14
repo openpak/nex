@@ -27,6 +27,11 @@ which follows NintendoClients' wiki (MIT) and was written from the wire layouts.
   delete; the owner check is part of the SQL write. Validated: 20 attributes within their sets,
   metadata size and name/description length and characters, 12-digit unique community code,
   start not after end, at most 50 tournaments per player. The community code is fixed at create.
+  Official Weekend Cups (`official = true`) are filtered by active `DateTime` window in search,
+  locked against non-admin player updates/deletes, exposed on `GET /api/v1/tournaments?official=true`
+  with decoded `0x5a5a` metadata and team totals, and managed over `MK8_TOURNAMENT_ADMIN_KEY`-gated
+  `/internal/v1/tournaments/{validate,,{id},{id}/participants}` (`X-Internal-Key`, `404` when unset).
+  Tournament participation emits `kart_tournaments_entered` to OpenPak Rewards with `mk8:<id>:<season>` keys.
   Tests: `tournaments_test.go` (set `MK8_TEST_DSN` for the Postgres-backed ones).
 - **Mario Kart TV to YouTube:** see [docs/mktv-youtube.md](docs/mktv-youtube.md): what the game
   does (the console uploads to YouTube itself), the opt-in worker (`youtube.go`, off by default)
