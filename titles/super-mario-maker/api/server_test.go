@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -255,7 +256,7 @@ func TestBookmarkCap(t *testing.T) {
 
 func TestDothubPickup(t *testing.T) {
 	var logged []string
-	s := &Server{Store: newFake(), Logf: func(f string, a ...any) { logged = append(logged, f) }}
+	s := &Server{Store: newFake(), Logf: func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) }}
 	h := s.DothubHandler()
 
 	rec := httptest.NewRecorder()
@@ -279,8 +280,8 @@ func TestDothubPickup(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/cleared_courses", strings.NewReader("<x/>")))
-	if rec.Code != 404 || len(logged) != 1 {
+	h.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/bookmarks/private-player?key=private-query", strings.NewReader("private-body")))
+	if rec.Code != 404 || len(logged) != 1 || !strings.Contains(logged[0], "/api/v1/bookmarks/_") || strings.Contains(logged[0], "private") {
 		t.Errorf("an unknown Dothub request must be logged and refused: %d %v", rec.Code, logged)
 	}
 }

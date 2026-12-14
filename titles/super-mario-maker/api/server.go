@@ -375,14 +375,21 @@ func (s *Server) deleteBookmark(w http.ResponseWriter, r *http.Request) {
 //	GET /api/v1/pickup/{easy|normal|expert|super_expert}
 //	<root><courses><course><id>DECIMAL_DATA_ID</id></course>...</courses></root>
 //
-// at most 400 entries (Pretendo issue 21, jonbarrow, from packet dumps). Anything else is logged
-// in full and answered 404, so a first console session shows what else the game asks for.
+// at most 400 entries (Pretendo issue 21, jonbarrow, from packet dumps). Unknown requests return 404.
+// Keep credentials, player identifiers, query values and request bodies out of logs.
 func (s *Server) DothubHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/pickup/{difficulty}", s.pickup)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
-		s.logf("dothub unhandled: %s %s content-type=%q body=%q", r.Method, r.URL.RequestURI(), r.Header.Get("Content-Type"), body)
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		for i, part := range parts {
+			switch part {
+			case "api", "v1", "v2", "bookmarks", "bookmark", "courses", "cleared_courses", "pickup":
+			default:
+				parts[i] = "_"
+			}
+		}
+		s.logf("dothub unhandled: %q /%s bytes=%d", r.Method, strings.Join(parts, "/"), r.ContentLength)
 		http.NotFound(w, r)
 	})
 	return mux

@@ -50,8 +50,8 @@ The original Bookmark site and the game shared one HTTP service, `wup-ama.app.ni
 issue 21 and PR 29): the game fetches 100 Mario pickup lists from `/api/v1/pickup/{easy,normal,expert,super_expert}`
 (XML list of decimal data IDs, at most 400) and posts clear times to a `cleared_courses` endpoint. The in-game
 Bookmarks list is therefore most likely Dothub too, not a DataStore search; no public source documents its path.
-`api.Server.DothubHandler` implements the pickup list and logs every other request in full (`dothub unhandled: ...`)
-and answers 404, so one console session that opens Bookmarks shows the real path and body. Nothing routes
+`api.Server.DothubHandler` implements the pickup list and returns 404 for other requests.
+Diagnostics report the method, allowlisted path segments and body length. Reproduce unknown fields with a controlled test profile. Nothing routes
 `wup-ama.app.nintendo.net` to the server yet (DNS ceiling, Traefik router and a leaf signed by the OpenPak CA, as
 `wup-agmj` for judd), and `DOTHUB_ENABLED` is 0 until it does.
 
