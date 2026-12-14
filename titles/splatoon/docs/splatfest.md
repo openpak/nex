@@ -65,3 +65,25 @@ server's competition ranking at `/splatfest`.
 1. Finish a Splatfest match: a row appears in `ranking_splatoon.user_scores`, the results screen shows team numbers.
 2. Four players of each team: the opposing team joins (no 118-0551).
 3. Cross a rotation boundary with a lobby open: the lobby stops accepting players, a new one forms on the new stages (needs the BOSS keys and the schedule file).
+
+## Reproduce the two-party test
+
+Use only a disposable PostgreSQL database. The test suite drops and recreates the
+matchmaking and competition schemas, and writes tracking rows. From the repository root,
+set `SPLATOON_TEST_DATABASE_URL` to that database and run
+
+```sh
+GOWORK=off go test -tags splatoon_fixture -count=1 -v ./titles/splatoon/nex
+```
+
+The build tag adds synthetic preconnected peers to the local NEX fork for tests.
+Two parties join a mode-12 lobby through the shared join routine, with the title's
+post-matchmaking hook between joins. With flag 0x400, four initial members receive
+four participation events each. All eight members then receive four more each.
+Six additional party members receive their own gathering switch. The test decodes
+these notifications on local UDP sockets and expects SessionFull for player nine.
+It skips login, matchmaking search and the game itself.
+
+The ranking test gives each team one win in two rounds. With one point from each
+winning player, the stored sums are 4–4. Sending running totals yields 8–4 under
+the same addition rule. This distinction needs real reports before changing scoring.
