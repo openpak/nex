@@ -27,3 +27,10 @@ see `docs/README.md` for what is fact and what is inferred, and the console test
 
 Consoles reach it through nn-account: the title's row in nn-account's `servers` table names this
 container's host and the block's `+0` port.
+
+### Online login
+
+LoginEx uses the common NEX validator with the Mario Kart 7 NASC audience
+`00030600`. The account endpoint must serve both the v1 password lookup
+and the v2 token exchange on the same connection. A successful NASC
+response alone does not establish a secure game session.

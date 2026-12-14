@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	pb "github.com/PretendoNetwork/grpc/go/account"
+	accountv2 "github.com/PretendoNetwork/grpc/go/account/v2"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/types"
+	common "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	"github.com/PretendoNetwork/plogger-go"
 	"github.com/joho/godotenv"
 	"google.golang.org/grpc"
@@ -118,6 +120,10 @@ func initialize() {
 	globals.GRPCAccountCommonMetadata = metadata.Pairs(
 		"X-API-Key", accountGRPCAPIKey,
 	)
+
+	// LoginEx exchanges NASC tokens over v2. Password lookups still use v1.
+	common.GRPCAccountClient = accountv2.NewAccountServiceClient(globals.GRPCAccountClientConnection)
+	common.GRPCAccountCommonMetadata = globals.GRPCAccountCommonMetadata
 
 	database.ConnectPostgres()
 }

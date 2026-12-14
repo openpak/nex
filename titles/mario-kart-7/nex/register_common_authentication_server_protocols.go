@@ -15,6 +15,7 @@ func registerCommonAuthenticationServerProtocols() {
 	ticketGrantingProtocol := ticket_granting.NewProtocol()
 	globals.AuthenticationEndpoint.RegisterServiceProtocol(ticketGrantingProtocol)
 	commonTicketGrantingProtocol := common_ticket_granting.NewCommonProtocol(ticketGrantingProtocol)
+	configureLogin(commonTicketGrantingProtocol)
 
 	port, _ := strconv.Atoi(os.Getenv("PN_MK7_SECURE_SERVER_PORT"))
 
@@ -31,4 +32,9 @@ func registerCommonAuthenticationServerProtocols() {
 	commonTicketGrantingProtocol.SecureStationURL = secureStationURL
 	commonTicketGrantingProtocol.BuildName = types.NewString(serverBuildString)
 	commonTicketGrantingProtocol.SecureServerAccount = globals.SecureServerAccount
+}
+
+// NASC uses a shared game server ID distinct from the regional title ID.
+func configureLogin(protocol *common_ticket_granting.CommonProtocol) {
+	protocol.ConfigurePNValidation([]string{"00030600"})
 }
