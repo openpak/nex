@@ -21,7 +21,7 @@ import (
 func registerCommonSecureServerProtocols() {
 	secureProtocol := secure.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(secureProtocol)
-	common_secure.NewCommonProtocol(secureProtocol)
+	configureLogin(common_secure.NewCommonProtocol(secureProtocol))
 
 	natTraversalProtocol := nat_traversal.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(natTraversalProtocol)

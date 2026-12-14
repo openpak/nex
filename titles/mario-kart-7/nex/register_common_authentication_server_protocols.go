@@ -35,6 +35,6 @@ func registerCommonAuthenticationServerProtocols() {
 }
 
 // NASC uses a shared game server ID distinct from the regional title ID.
-func configureLogin(protocol *common_ticket_granting.CommonProtocol) {
+func configureLogin(protocol interface{ ConfigurePNValidation([]string) }) {
 	protocol.ConfigurePNValidation([]string{"00030600"})
 }

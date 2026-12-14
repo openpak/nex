@@ -2,21 +2,15 @@ package mk7
 
 import (
 	"crypto/rand"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
 
-	pb "github.com/PretendoNetwork/grpc/go/account"
-	accountv2 "github.com/PretendoNetwork/grpc/go/account/v2"
 	"github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/types"
 	common "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	"github.com/PretendoNetwork/plogger-go"
 	"github.com/joho/godotenv"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/metadata"
 
 	"github.com/openpak/nex/titles/mario-kart-7/database"
 	"github.com/openpak/nex/titles/mario-kart-7/globals"
@@ -98,7 +92,8 @@ func initialize() {
 		os.Exit(0)
 	}
 
-	if port, err := strconv.Atoi(accountGRPCPort); err != nil {
+	port, err := strconv.Atoi(accountGRPCPort)
+	if err != nil {
 		globals.Logger.Errorf("PN_MK7_ACCOUNT_GRPC_PORT is not a valid port. Expected 0-65535, got %s", accountGRPCPort)
 		os.Exit(0)
 	} else if port < 0 || port > 65535 {
@@ -110,20 +105,7 @@ func initialize() {
 		globals.Logger.Warning("Insecure gRPC server detected. PN_MK7_ACCOUNT_GRPC_API_KEY environment variable not set")
 	}
 
-	globals.GRPCAccountClientConnection, err = grpc.Dial(fmt.Sprintf("%s:%s", accountGRPCHost, accountGRPCPort), grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		globals.Logger.Criticalf("Failed to connect to account gRPC server: %v", err)
-		os.Exit(0)
-	}
-
-	globals.GRPCAccountClient = pb.NewAccountClient(globals.GRPCAccountClientConnection)
-	globals.GRPCAccountCommonMetadata = metadata.Pairs(
-		"X-API-Key", accountGRPCAPIKey,
-	)
-
-	// LoginEx exchanges NASC tokens over v2. Password lookups still use v1.
-	common.GRPCAccountClient = accountv2.NewAccountServiceClient(globals.GRPCAccountClientConnection)
-	common.GRPCAccountCommonMetadata = globals.GRPCAccountCommonMetadata
+	common.ConnectToAccountGRPC(accountGRPCHost, uint16(port), accountGRPCAPIKey)
 
 	database.ConnectPostgres()
 }
