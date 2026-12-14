@@ -41,6 +41,9 @@ func TestSplatfestMatchEmitsRewardsEvents(t *testing.T) {
 	if err := s.record(1234, p); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.record(1234, p); err != nil {
+		t.Fatal(err)
+	}
 	// A rejected upload (bad team) must emit nothing.
 	bad := p
 	bad.TeamID = 9
@@ -50,17 +53,28 @@ func TestSplatfestMatchEmitsRewardsEvents(t *testing.T) {
 	c.Close(context.Background())
 	mu.Lock()
 	defer mu.Unlock()
-	if len(got) != 1 {
+	if len(got) != 4 {
 		t.Fatalf("events %v", got)
 	}
-	metrics := map[string]bool{}
+	matchIDs := map[string]bool{}
+	metrics := map[string]int{}
 	for _, e := range got {
-		metrics[e["metric"].(string)] = true
+		m := e["metric"].(string)
+		metrics[m]++
 		if id := e["identity"].(map[string]any); id["namespace"] != "wiiu" || id["subject"] != "1234" {
 			t.Fatalf("identity %v", id)
 		}
+		switch m {
+		case "splatfests_joined":
+			keys, _ := e["keys"].([]any)
+			if len(keys) != 1 || keys[0] != "s1:31" {
+				t.Fatalf("joined keys %v", keys)
+			}
+		case "splatfest_matches.s1":
+			matchIDs[e["event_id"].(string)] = true
+		}
 	}
-	if !metrics["splatfests_joined"] {
-		t.Fatalf("%v", metrics)
+	if metrics["splatfests_joined"] != 2 || metrics["splatfest_matches.s1"] != 2 || len(matchIDs) != 2 {
+		t.Fatalf("metrics=%v matchIDs=%v", metrics, matchIDs)
 	}
 }

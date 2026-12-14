@@ -55,6 +55,12 @@ Rank- and region-aware selection is the common library's: attribute ranges, near
 broaden range, as the criteria ask. Attribute 4 of every criterion is cleared (upstream's rule). Another session is
 improving the library; nothing title-specific is added beyond the trace above, until the attribute layout is read from a console.
 
+The internal HTTP tally (`GET /api/v1/fests.json` on the health port when enabled) exposes per-festival vote and score aggregates for SplatNet and Pakka.
+
+Each accepted `UploadScore` commits a row to `ranking_splatoon.results` (`RETURNING upload_id`) and emits two OpenPak Rewards events for the uploader (`namespace: "wiiu"`, subject decimal PID):
+- `splatfests_joined` (`event_id` `splatoon:fest:<fest>:<pid>:joined`, key `s1:<fest>`, distinct count per festival)
+- `splatfest_matches.s1` (`event_id` `splatoon:fest:<fest>:<pid>:match:<upload_id>`, delta `1`)
+
 ## Results
 
 Judd (match results the game posts) has a read API; OpenSplat (`splatnet` repo) shows its tally next to this

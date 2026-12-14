@@ -89,10 +89,12 @@ func (s festStore) record(pid uint64, p CompetitionRankingUploadScoreParam) erro
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO ranking_splatoon.results
+	var uploadID int64
+	if err = tx.QueryRow(`INSERT INTO ranking_splatoon.results
 		(uploader_pid, splatfest_id, team_id, score, team_score, is_first_upload, app_data)
-		VALUES ($1,$2,$3,$4,$5,$6,$7) `,
-		int64(pid), int64(p.FestID), int16(p.TeamID), int64(p.Score), int64(p.TeamScore), bool(p.IsFirstUpload), []byte(p.AppData)); err != nil {
+		VALUES ($1,$2,$3,$4,$5,$6,$7)
+		RETURNING upload_id`,
+		int64(pid), int64(p.FestID), int16(p.TeamID), int64(p.Score), int64(p.TeamScore), bool(p.IsFirstUpload), []byte(p.AppData)).Scan(&uploadID); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`INSERT INTO ranking_splatoon.user_scores
@@ -110,17 +112,17 @@ func (s festStore) record(pid uint64, p CompetitionRankingUploadScoreParam) erro
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	rewardsFestMatch(pid, uint32(p.FestID))
+	rewardsFestMatch(pid, uint32(p.FestID), uploadID)
 	return nil
 }
 
-// rewardsFestMatch tells rewards a finished Splatfest match was stored: one Splatfest joined,
-// distinct per festival (the event id and key are the festival, so every upload after the first
-// counts nothing).
-func rewardsFestMatch(pid uint64, fest uint32) {
+// rewardsFestMatch tells rewards a finished Splatfest match was stored: one Splatfest joined
+// (namespaced s1:<fest>, deduplicated per festival) and one match uploaded (keyed by upload_id).
+func rewardsFestMatch(pid uint64, fest uint32, uploadID int64) {
 	rw := nexhost.Rewards()
 	who := nexhost.PlayerOf("wiiu", pid)
-	rw.Event(emit.Event{ID: fmt.Sprintf("splatoon:fest:%d:%d:joined", fest, pid), Metric: "splatfests_joined", Player: who, Keys: []string{fmt.Sprint(fest)}})
+	rw.Event(emit.Event{ID: fmt.Sprintf("splatoon:fest:%d:%d:joined", fest, pid), Metric: "splatfests_joined", Player: who, Keys: []string{fmt.Sprintf("s1:%d", fest)}})
+	rw.Event(emit.Event{ID: fmt.Sprintf("splatoon:fest:%d:%d:match:%d", fest, pid, uploadID), Metric: "splatfest_matches.s1", Player: who, Delta: 1})
 }
 
 // Tally is a festival's per-team totals.

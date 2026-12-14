@@ -6,6 +6,12 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.24.0 - 2026-12-14
+
+- Splatoon (Wii U) Rewards wiring (`titles/splatoon/nex/competition.go`): namespace `splatfests_joined`
+  distinct keys as `s1:<fest>` so Splatoon 1/2/3 festivals never collide on the same OpenPak account,
+  and emit `splatfest_matches.s1` keyed by each inserted `ranking_splatoon.results.upload_id`.
+
 ## v1.22.0 - 2026-11-29
 
 - Core-backed storage (prds#131 phase 8): wired the remaining custom-ranking titles that map cleanly onto `openpak-leaderboards`
