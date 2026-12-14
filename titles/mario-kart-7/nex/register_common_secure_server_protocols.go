@@ -21,7 +21,13 @@ import (
 func registerCommonSecureServerProtocols() {
 	secureProtocol := secure.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(secureProtocol)
-	configureLogin(common_secure.NewCommonProtocol(secureProtocol))
+	registration := common_secure.NewCommonProtocol(secureProtocol)
+	configureLogin(registration)
+	// MK7 (NEX 2.4.3) uses LoginEx and then Register with its secure ticket.
+	// Never pair this with tokenless Login or expose it on the auth endpoint.
+	if globals.SecureEndpoint.IsSecureEndPoint {
+		registration.EnableInsecureRegister()
+	}
 
 	natTraversalProtocol := nat_traversal.NewProtocol()
 	globals.SecureEndpoint.RegisterServiceProtocol(natTraversalProtocol)

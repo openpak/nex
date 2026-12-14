@@ -34,3 +34,8 @@ LoginEx and RegisterEx use the common NEX validator with the Mario Kart 7 NASC a
 `00030600`. The account endpoint must serve both the password lookup
 and token exchange over AccountService v2. A successful NASC
 response alone does not establish a secure game session.
+
+Mario Kart 7 v1.1 uses NEX 2.4.3 LoginEx, RequestTicket and then
+SecureConnection Register (method 1). The library calls this last method
+insecure because it carries no second token. Enable it only on the
+ticket-protected secure endpoint. Keep plain Login disabled.
