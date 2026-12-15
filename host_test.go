@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -519,4 +520,58 @@ func TestSourceKeyLengthIsConfigurable(t *testing.T) {
 			t.Errorf("%d bytes: a console handed this key could not open the ticket: %v", size, err)
 		}
 	}
+}
+
+func TestListenHTTPAddrsMultiBind(t *testing.T) {
+	got := splitListenAddrs(" 127.0.0.1:22122 , 10.0.0.249:22122 , ")
+	if len(got) != 2 || got[0] != "127.0.0.1:22122" || got[1] != "10.0.0.249:22122" {
+		t.Fatalf("splitListenAddrs = %q", got)
+	}
+	if _, err := listenHTTPAddrs("  , "); err == nil {
+		t.Fatal("expected error for empty address list")
+	}
+
+	lns, err := listenHTTPAddrs("127.0.0.1:0,127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listenHTTPAddrs multi-bind failed: %v", err)
+	}
+	if len(lns) != 2 {
+		t.Fatalf("got %d listeners, want 2", len(lns))
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok mhgu\n"))
+	})
+	for _, ln := range lns {
+		srv := &http.Server{Handler: mux}
+		t.Cleanup(func() { _ = srv.Close() })
+		go func(l net.Listener) { _ = srv.Serve(l) }(ln)
+	}
+	for _, ln := range lns {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/healthz")
+		if err != nil {
+			t.Fatalf("GET %s failed: %v", ln.Addr(), err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s status = %d, want 200", ln.Addr(), resp.StatusCode)
+		}
+	}
+
+	// Failure on the second listener must close the first cleanly.
+	taken := lns[0].Addr().String()
+	probe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	freeAddr := probe.Addr().String()
+	_ = probe.Close()
+	if _, err := listenHTTPAddrs(freeAddr + "," + taken); err == nil {
+		t.Fatal("expected bind conflict on second address")
+	}
+	rebind, err := net.Listen("tcp", freeAddr)
+	if err != nil {
+		t.Fatalf("first listener leaked after second bind failed: %v", err)
+	}
+	_ = rebind.Close()
 }

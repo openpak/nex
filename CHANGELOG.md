@@ -6,6 +6,10 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.2 - 2026-12-15
+
+- `nexhost`: support comma-separated private listen addresses in `NEX_HTTP_ADDR` (both `Host.Run` and `ServeHealth`) so host-network titles such as MHGU can bind both loopback and a private bridge interface without exposing `/healthz` on `0.0.0.0` (prds#366).
+
 ## v1.25.1 - 2026-12-15
 
 - NAT gating & matchmaking hardening across Wii U / 3DS titles:

@@ -182,10 +182,44 @@ func FromEnvWith(base Config) Config {
 	return c
 }
 
-// ServeHealth answers GET /healthz on addr for a Run-shaped title, so "is it up" is an HTTP
+// splitListenAddrs parses one or more comma-separated TCP listen addresses
+// (for example "127.0.0.1:22122,10.0.0.249:22122" so a host-network title can
+// serve /healthz on both loopback and a private bridge address without binding
+// 0.0.0.0).
+func splitListenAddrs(spec string) []string {
+	var out []string
+	for _, part := range strings.Split(spec, ",") {
+		if a := strings.TrimSpace(part); a != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func listenHTTPAddrs(spec string) ([]net.Listener, error) {
+	addrs := splitListenAddrs(spec)
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("healthz: empty listen address")
+	}
+	lns := make([]net.Listener, 0, len(addrs))
+	for _, a := range addrs {
+		ln, err := net.Listen("tcp", a)
+		if err != nil {
+			for _, prev := range lns {
+				_ = prev.Close()
+			}
+			return nil, fmt.Errorf("healthz %s: %w", a, err)
+		}
+		lns = append(lns, ln)
+	}
+	return lns, nil
+}
+
+// ServeHealth answers GET /healthz on addr (single or comma-separated TCP
+// listen addresses) for a Run-shaped title, so "is it up" is an HTTP
 // question for every title regardless of who owns the PRUDP listeners. It returns as soon as
-// the listener is bound; the server runs for the life of the process. A Run-shaped title adds its
-// own internal routes to HealthMux (they are served on the same listener).
+// the listeners are bound; the servers run for the life of the process. A Run-shaped title adds its
+// own internal routes to HealthMux (they are served on the same listeners).
 func ServeHealth(addr, title string) error {
 	mux := HealthMux
 	natstats.Mount(mux, title)
@@ -193,11 +227,14 @@ func ServeHealth(addr, title string) error {
 		fmt.Fprintf(w, "ok %s\n", title)
 	})
 	mountErase(mux, NewEraserFromEnv(title))
-	ln, err := net.Listen("tcp", addr)
+	lns, err := listenHTTPAddrs(addr)
 	if err != nil {
-		return fmt.Errorf("healthz %s: %w", addr, err)
+		return err
 	}
-	go func() { _ = http.Serve(ln, mux) }()
+	for _, ln := range lns {
+		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		go func(l net.Listener) { _ = srv.Serve(l) }(ln)
+	}
 	return nil
 }
 
@@ -557,7 +594,10 @@ func (h *Host) Run() error {
 			h.Config.SecurePort(), h.Config.SecureTransportOr())
 	})
 	mountErase(mux, NewEraserFromEnv(h.Config.Title, h.Config.DatabaseURL))
-	srv := &http.Server{Addr: h.Config.HTTPAddr, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	lns, err := listenHTTPAddrs(h.Config.HTTPAddr)
+	if err != nil {
+		return err
+	}
 
 	// A title may have overwritten SecureStationURL since New; the Wii U-era handlers hold
 	// their own copy, so hand them the final one now rather than the one built at New.
@@ -577,7 +617,12 @@ func (h *Host) Run() error {
 		go h.listen(h.authServer, h.Config.AuthPort(), h.Config.Transport)
 		go h.listen(h.secureServer, h.Config.SecurePort(), h.Config.SecureTransportOr())
 	}
-	return srv.ListenAndServe()
+	errCh := make(chan error, len(lns))
+	for _, ln := range lns {
+		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+		go func(l net.Listener) { errCh <- srv.Serve(l) }(ln)
+	}
+	return <-errCh
 }
 
 // transportName says which of the three listener shapes is running. A console failing its
