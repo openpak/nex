@@ -40,12 +40,25 @@ import (
 
 // validateAndRequestTicketWithParam is method 6 on NEX 4.4.0 and later.
 func (h *Host) validateAndRequestTicketWithParam(err error, packet nex.PacketInterface, callID uint32, param ticket_granting_types.ValidateAndRequestTicketParam) (*nex.RMCMessage, *nex.Error) {
-	if err != nil {
-		return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
-	}
 	endpoint := packet.Sender().Endpoint().(*nex.PRUDPEndPoint)
+	username := string(param.Username)
+	extraData := param.ExtraData
+	platformPIDRequested := param.PlatformTypeForPlatformPID != 0
+	if err != nil {
+		var fbUser string
+		var fbExtra types.DataHolder
+		var fbPlatformPID bool
+		if fbErr := parseSwitchTicketParam(endpoint, packet.RMCMessage().Parameters, &fbUser, &fbExtra, &fbPlatformPID); fbErr != nil {
+			log.Printf("[%s] login param parse failed: %v (fallback: %v)", h.Config.Title, err, fbErr)
+			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
+		}
+		log.Printf("[%s] login param parsed via fallback after strict error: %v", h.Config.Title, err)
+		username = fbUser
+		extraData = fbExtra
+		platformPIDRequested = fbPlatformPID
+	}
 
-	pid, sourceKey, ticket, nexErr := h.authorize(endpoint, string(param.Username), param.ExtraData)
+	pid, sourceKey, ticket, nexErr := h.authorize(endpoint, username, extraData)
 	if nexErr != nil {
 		return nil, nexErr
 	}
@@ -61,6 +74,9 @@ func (h *Host) validateAndRequestTicketWithParam(err error, packet nex.PacketInt
 	result.CurrentUTCTime = types.NewDateTime(0).Now()
 	result.ReturnMsg = types.NewString("OpenPak " + h.Config.Title)
 	result.SourceKey = types.NewString(hex.EncodeToString(sourceKey))
+	if platformPIDRequested {
+		result.PlatformPID = types.NewPID(pid)
+	}
 
 	stream := nex.NewByteStreamOut(endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
 	result.WriteTo(stream)
@@ -75,12 +91,22 @@ func (h *Host) validateAndRequestTicketWithParam(err error, packet nex.PacketInt
 // validateAndRequestTicketWithCustomData is method 2, the shape used before NEX 4.4.0. Same
 // authorization, the older flat response with pSourceKey appended.
 func (h *Host) validateAndRequestTicketWithCustomData(err error, packet nex.PacketInterface, callID uint32, strUserName types.String, oExtraData types.DataHolder) (*nex.RMCMessage, *nex.Error) {
-	if err != nil {
-		return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
-	}
 	endpoint := packet.Sender().Endpoint().(*nex.PRUDPEndPoint)
+	username := string(strUserName)
+	extraData := oExtraData
+	if err != nil {
+		var fbUser string
+		var fbExtra types.DataHolder
+		if fbErr := parseSwitchLoginCustomData(endpoint, packet.RMCMessage().Parameters, &fbUser, &fbExtra); fbErr != nil {
+			log.Printf("[%s] login custom-data parse failed: %v (fallback: %v)", h.Config.Title, err, fbErr)
+			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
+		}
+		log.Printf("[%s] login custom-data parsed via fallback after strict error: %v", h.Config.Title, err)
+		username = fbUser
+		extraData = fbExtra
+	}
 
-	pid, sourceKey, ticket, nexErr := h.authorize(endpoint, string(strUserName), oExtraData)
+	pid, sourceKey, ticket, nexErr := h.authorize(endpoint, username, extraData)
 	if nexErr != nil {
 		return nil, nexErr
 	}
@@ -163,6 +189,103 @@ func authenticationToken(extraData types.DataHolder) (string, bool) {
 		return "", false
 	}
 	return string(info.Token), true
+}
+
+// parseSwitchTicketParam tolerantly extracts username, AuthenticationInfo token, and optional
+// PlatformTypeForPlatformPID from a raw ValidateAndRequestTicketParam body when strict struct
+// decoding disagrees with a Switch title's trailing fields or AuthenticationInfo layout.
+func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut *string, extraOut *types.DataHolder, platformPIDOut *bool) error {
+	s := nex.NewByteStreamIn(raw, endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
+	var hdr types.Structure
+	if err := hdr.ExtractHeaderFrom(s); err != nil {
+		return err
+	}
+	if _, err := s.ReadUInt32LE(); err != nil { // PlatformType
+		return err
+	}
+	var user types.String
+	if err := user.ExtractFrom(s); err != nil {
+		return err
+	}
+	holder, err := extractTolerantAuthInfo(s)
+	if err != nil {
+		return err
+	}
+	*usernameOut = string(user)
+	*extraOut = holder
+	// Optional trailing fields after ExtraData: IgnoreAPIVersionCheck (1B),
+	// APIVersionGeneral (4B), APIVersionCustom (4B), PlatformTypeForPlatformPID (4B).
+	if s.Remaining() >= 1+4+4 {
+		_, _ = s.Read(9)
+		if s.Remaining() >= 4 {
+			if pt, err := s.ReadUInt32LE(); err == nil && pt != 0 {
+				*platformPIDOut = true
+			}
+		}
+	}
+	return nil
+}
+
+// parseSwitchLoginCustomData tolerantly extracts username and AuthenticationInfo token from a
+// raw ValidateAndRequestTicketWithCustomData (method 2) body.
+func parseSwitchLoginCustomData(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut *string, extraOut *types.DataHolder) error {
+	s := nex.NewByteStreamIn(raw, endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
+	var user types.String
+	if err := user.ExtractFrom(s); err != nil {
+		return err
+	}
+	holder, err := extractTolerantAuthInfo(s)
+	if err != nil {
+		return err
+	}
+	*usernameOut = string(user)
+	*extraOut = holder
+	return nil
+}
+
+// extractTolerantAuthInfo reads an AuthenticationInfo DataHolder up through its Token string
+// and advances cleanly to the end of bufferLength regardless of trailing AuthenticationInfo
+// field widths across NEX 4.x builds.
+func extractTolerantAuthInfo(s *nex.ByteStreamIn) (types.DataHolder, error) {
+	var id types.String
+	if err := id.ExtractFrom(s); err != nil {
+		return types.NewDataHolder(), err
+	}
+	if _, err := s.ReadUInt32LE(); err != nil { // outer length
+		return types.NewDataHolder(), err
+	}
+	bufLen, err := s.ReadUInt32LE()
+	if err != nil {
+		return types.NewDataHolder(), err
+	}
+	if s.Remaining() < uint64(bufLen) {
+		return types.NewDataHolder(), errors.New("AuthenticationInfo buffer truncated")
+	}
+	body, err := s.Read(uint64(bufLen))
+	if err != nil {
+		return types.NewDataHolder(), err
+	}
+	if string(id) != "AuthenticationInfo" {
+		return types.NewDataHolder(), nil
+	}
+	inner := nex.NewByteStreamIn(body, s.LibraryVersions, s.Settings)
+	var base types.Data
+	if err := base.ExtractFrom(inner); err != nil {
+		return types.NewDataHolder(), err
+	}
+	var hdr types.Structure
+	if err := hdr.ExtractHeaderFrom(inner); err != nil {
+		return types.NewDataHolder(), err
+	}
+	var tok types.String
+	if err := tok.ExtractFrom(inner); err != nil {
+		return types.NewDataHolder(), err
+	}
+	info := ticket_granting_types.NewAuthenticationInfo()
+	info.Token = tok
+	h := types.NewDataHolder()
+	h.Object = info
+	return h, nil
 }
 
 // issueTicket builds the kerberos ticket the console forwards to the secure server. The

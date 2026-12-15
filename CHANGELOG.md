@@ -6,6 +6,13 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.5 - 2026-12-15
+
+- `nex-go-patched` / `nexhost`: fix Switch `0x0A.0x06` (`ValidateAndRequestTicketWithParam`) `Core::InvalidArgument` (`2306-0111`) on MHGU (prds#546):
+  - `types/any_object_holder.go`: enforce `bufferLength` bounds in `AnyObjectHolder.ExtractFrom` and skip unread trailing bytes inside the holder so Switch NEX 4.x `AuthenticationInfo` payloads (e.g. `u32 TokenType` vs `u8`) do not desynchronize subsequent fields in `ValidateAndRequestTicketParam`.
+  - `login.go`: add a tolerant fallback parser for Switch `ValidateAndRequestTicketWithParam` and `ValidateAndRequestTicketWithCustomData` when strict struct extraction disagrees with trailing fields, and populate `ValidateAndRequestTicketResult.PlatformPID` when `PlatformTypeForPlatformPID` is requested.
+  - `host.go`: register redacted `OnError` logging on `Host` endpoints so RMC errors log protocol, method, result code, and redacted message.
+
 ## v1.25.4 - 2026-12-15
 
 - `nex-go-patched`: fix Switch PRUDPLite / WebSocket auth transport (resolves MHGU `2306-0502`, prds#539):

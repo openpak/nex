@@ -63,14 +63,28 @@ func (aoh *AnyObjectHolder[T]) ExtractFrom(readable Readable) error {
 		return fmt.Errorf("Failed to read AnyObjectHolder buffer length. %s", err.Error())
 	}
 
+	if readable.Remaining() < uint64(bufferLength) {
+		return fmt.Errorf("AnyObjectHolder buffer length %d exceeds remaining %d bytes", bufferLength, readable.Remaining())
+	}
+
 	if _, ok := AnyObjectHolderObjects[identifier]; !ok {
 		return fmt.Errorf("Unknown AnyObjectHolder identifier: %s", identifier)
 	}
 
 	ptr := AnyObjectHolderObjects[identifier].CopyRef()
 
+	startRemaining := readable.Remaining()
 	if err := ptr.ExtractFrom(readable); err != nil {
 		return fmt.Errorf("Failed to read AnyObjectHolder object. %s", err.Error())
+	}
+	consumed := startRemaining - readable.Remaining()
+	if consumed > uint64(bufferLength) {
+		return fmt.Errorf("AnyObjectHolder object %s exceeded buffer length (%d > %d)", identifier, consumed, bufferLength)
+	}
+	if consumed < uint64(bufferLength) {
+		if _, err := readable.Read(uint64(bufferLength) - consumed); err != nil {
+			return fmt.Errorf("Failed to skip trailing AnyObjectHolder bytes. %s", err.Error())
+		}
 	}
 
 	var ok bool

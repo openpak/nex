@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/openpak/nex/internal/natstats"
+	"github.com/openpak/nex/redact"
 	"log"
 	"net"
 	"net/http"
@@ -448,6 +449,19 @@ func (h *Host) bindEndpoint(server *nex.PRUDPServer, streamID uint8) *nex.PRUDPE
 	server.BindPRUDPEndPoint(endpoint)
 
 	LogRMC(endpoint, h.Config.Title)
+	endpoint.OnError(func(err *nex.Error) {
+		if err == nil {
+			return
+		}
+		if err.Packet != nil {
+			if rmc := err.Packet.RMCMessage(); rmc != nil {
+				log.Printf("[%s] rmc error proto=%d method=0x%X code=0x%08X: %s",
+					h.Config.Title, rmc.ProtocolID, rmc.MethodID, err.ResultCode, redact.Err(err))
+				return
+			}
+		}
+		log.Printf("[%s] rmc error code=0x%08X: %s", h.Config.Title, err.ResultCode, redact.Err(err))
+	})
 
 	// Packet-level tracing for online debugging (NEX_PACKET_LOG=1): every DATA packet's
 	// virtual ports, size and the first RMC bytes, so a stalled title shows exactly where

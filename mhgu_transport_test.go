@@ -332,3 +332,156 @@ func TestMHGUAuthLoginAndKerberosV0Ticket(t *testing.T) {
 		})
 	}
 }
+
+// buildSwitchStyleTicketParamRMC encodes a TicketGranting 0x0A.0x06 request matching
+// Switch NEX 4.x AuthenticationInfo wire framing (u32 TokenType = 4 bytes rather than u8),
+// optionally appending PlatformTypeForPlatformPID and arbitrary extra trailing bytes.
+func buildSwitchStyleTicketParamRMC(ep *nex.PRUDPEndPoint, token string, platformTypeForPID uint32, extraTrailing []byte) []byte {
+	// Inner AuthenticationInfo content: String Token, u32 NGSVersion, u32 TokenType, u32 ServerVersion.
+	aiBody := nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+	types.NewString(token).WriteTo(aiBody)
+	aiBody.WriteUInt32LE(4)     // NGSVersion
+	aiBody.WriteUInt32LE(2)     // TokenType (4 bytes on Switch NEX 4.x)
+	aiBody.WriteUInt32LE(40400) // ServerVersion
+
+	// DataHolder buffer = Data header (v0, len=0) + AuthenticationInfo header (v0, len) + aiBody.
+	holderBuf := nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+	types.NewData().WriteTo(holderBuf)
+	var aiHdr types.Structure
+	aiHdr.WriteHeaderTo(holderBuf, uint32(len(aiBody.Bytes())))
+	holderBuf.Write(aiBody.Bytes())
+
+	// ValidateAndRequestTicketParam content.
+	paramBody := nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+	paramBody.WriteUInt32LE(3) // PlatformType = Switch
+	types.NewString("0000000000000001").WriteTo(paramBody)
+	types.NewString("AuthenticationInfo").WriteTo(paramBody)
+	bufBytes := holderBuf.Bytes()
+	paramBody.WriteUInt32LE(uint32(len(bufBytes) + 4))
+	paramBody.WriteUInt32LE(uint32(len(bufBytes)))
+	paramBody.Write(bufBytes)
+	types.NewBool(false).WriteTo(paramBody) // IgnoreAPIVersionCheck
+	paramBody.WriteUInt32LE(40400)          // APIVersionGeneral
+	paramBody.WriteUInt32LE(0)              // APIVersionCustom
+	if platformTypeForPID != 0 {
+		paramBody.WriteUInt32LE(platformTypeForPID)
+	}
+	if len(extraTrailing) > 0 {
+		paramBody.Write(extraTrailing)
+	}
+
+	params := nex.NewByteStreamOut(ep.LibraryVersions(), ep.ByteStreamSettings())
+	var paramHdr types.Structure
+	paramHdr.WriteHeaderTo(params, uint32(len(paramBody.Bytes())))
+	params.Write(paramBody.Bytes())
+
+	msg := nex.NewRMCRequest(ep)
+	msg.ProtocolID = ticket_granting.ProtocolID
+	msg.MethodID = ticket_granting.MethodLoginWithContext
+	msg.CallID = 1
+	msg.Parameters = params.Bytes()
+	return msg.Bytes()
+}
+
+// TestMHGUAuthSwitchU32TokenTypeAndFallback verifies that Switch NEX 4.x AuthenticationInfo
+// payloads carrying a 4-byte TokenType (3 bytes longer than nex-protocols-go's uint8) do not
+// trigger Core::InvalidArgument (2306-0111), that PlatformPID is returned when requested, and
+// that extra trailing fields still succeed via the tolerant fallback parser.
+func TestMHGUAuthSwitchU32TokenTypeAndFallback(t *testing.T) {
+	baas := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(Player{PID: 1800000123, BaasUserID: "mhgu-u32", Nickname: "Hunter"})
+	}))
+	defer baas.Close()
+
+	cases := []struct {
+		name           string
+		platformForPID uint32
+		extraTrailing  []byte
+		wantPlatformID uint64
+	}{
+		{name: "u32_token_type_no_platform_pid", platformForPID: 0, extraTrailing: nil, wantPlatformID: 0},
+		{name: "u32_token_type_with_platform_pid", platformForPID: 3, extraTrailing: nil, wantPlatformID: 1800000123},
+		{name: "extra_trailing_bytes_fallback", platformForPID: 3, extraTrailing: []byte{0xDE, 0xAD}, wantPlatformID: 1800000123},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testConfig()
+			cfg.Title = "monster-hunter-generations-ultimate"
+			cfg.PortBase = 22120
+			cfg.Version = "40400"
+			cfg.Transport = "websocket"
+			cfg.SecureTransport = "udp"
+			cfg.SecureHost = "145.241.199.19"
+			cfg.InternalURL = baas.URL
+			host := New2(t, cfg)
+			host.Auth.Server.KerberosTicketVersion = 0
+			host.Secure.Server.KerberosTicketVersion = 0
+
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", testSelfSignedTLSConfig(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() { _ = host.authServer.ServeWebSocket(ln) }()
+
+			conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
+			br := bufio.NewReader(conn)
+
+			req := "GET / HTTP/1.1\r\nHost: g2896bd04-lp1.s.n.srv.nintendo.net\r\n" +
+				"Upgrade: websocket\r\nConnection: Upgrade\r\n" +
+				"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" +
+				"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: NEX\r\n\r\n"
+			if _, err := conn.Write([]byte(req)); err != nil {
+				t.Fatal(err)
+			}
+			if resp, err := http.ReadResponse(br, nil); err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+				t.Fatalf("upgrade failed: err=%v resp=%v", err, resp)
+			}
+
+			writeClientWSFrame(t, conn, makeMHGUAuthPacket(t, host.authServer, constants.SynPacket, constants.PacketFlagReliable|constants.PacketFlagNeedsAck|constants.PacketFlagHasSize, 0, nil))
+			_ = readServerWSFrame(t, br)
+			writeClientWSFrame(t, conn, makeMHGUAuthPacket(t, host.authServer, constants.ConnectPacket, constants.PacketFlagReliable|constants.PacketFlagNeedsAck|constants.PacketFlagHasSize, 1, nil))
+			_ = readServerWSFrame(t, br)
+
+			rmcReq := buildSwitchStyleTicketParamRMC(host.Auth, "test-switch-jwt-token", tc.platformForPID, tc.extraTrailing)
+			writeClientWSFrame(t, conn, makeMHGUAuthPacket(t, host.authServer, constants.DataPacket, constants.PacketFlagReliable|constants.PacketFlagNeedsAck, 2, rmcReq))
+
+			var loginPayload []byte
+			for i := 0; i < 2; i++ {
+				raw := readServerWSFrame(t, br)
+				pkt, err := nex.NewPRUDPPacketLite(host.authServer, nil, nex.NewByteStreamIn(raw, host.Auth.LibraryVersions(), host.Auth.ByteStreamSettings()))
+				if err != nil {
+					t.Fatalf("decode packet %d: %v", i, err)
+				}
+				if pkt.Type() == constants.DataPacket && !pkt.HasFlag(constants.PacketFlagAck) {
+					loginPayload = pkt.Payload()
+				}
+			}
+
+			rmcResp := nex.NewRMCMessage(host.Auth)
+			if err := rmcResp.FromBytes(loginPayload); err != nil {
+				t.Fatalf("decode RMC response: %v", err)
+			}
+			if !rmcResp.IsSuccess {
+				t.Fatalf("expected login success, got RMC error 0x%08x", rmcResp.ErrorCode)
+			}
+			var res ticket_granting_types.ValidateAndRequestTicketResult
+			resStream := nex.NewByteStreamIn(rmcResp.Parameters, host.Auth.LibraryVersions(), host.Auth.ByteStreamSettings())
+			if err := res.ExtractFrom(resStream); err != nil {
+				t.Fatalf("extract ValidateAndRequestTicketResult: %v", err)
+			}
+			if uint64(res.SourcePID) != 1800000123 {
+				t.Fatalf("SourcePID = %d, want 1800000123", res.SourcePID)
+			}
+			if uint64(res.PlatformPID) != tc.wantPlatformID {
+				t.Fatalf("PlatformPID = %d, want %d", res.PlatformPID, tc.wantPlatformID)
+			}
+		})
+	}
+}
