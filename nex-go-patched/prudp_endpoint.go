@@ -259,13 +259,23 @@ func (pep *PRUDPEndPoint) handleSyn(packet PRUDPPacketInterface) {
 	ack.SetSourceVirtualPortStreamID(packet.DestinationVirtualPortStreamID())
 	ack.SetDestinationVirtualPortStreamType(packet.SourceVirtualPortStreamType())
 	ack.SetDestinationVirtualPortStreamID(packet.SourceVirtualPortStreamID())
+	ack.SetSequenceID(packet.SequenceID())
 	ack.SetConnectionSignature(connectionSignature)
 
-	if ack, ok := ack.(*PRUDPPacketV1); ok {
+	switch ack := ack.(type) {
+	case *PRUDPPacketV1:
 		// * Negotiate with the client what we support
 		ack.MaximumSubstreamID = packet.(*PRUDPPacketV1).MaximumSubstreamID // * No change needed, we can just support what the client wants
 		ack.MinorVersion = packet.(*PRUDPPacketV1).MinorVersion             // * No change needed, we can just support what the client wants
 		ack.SupportedFunctions = pep.Server.SupportedFunctions & packet.(*PRUDPPacketV1).SupportedFunctions
+	case *PRUDPPacketLite:
+		in := packet.(*PRUDPPacketLite)
+		ack.maximumSubstreamID = in.maximumSubstreamID
+		ack.minorVersion = in.minorVersion
+		if ack.minorVersion == 0 {
+			ack.minorVersion = 1
+		}
+		ack.supportedFunctions = pep.Server.SupportedFunctions & in.supportedFunctions
 	}
 
 	ack.SetSignature(ack.CalculateSignature([]byte{}, []byte{}))
@@ -317,7 +327,8 @@ func (pep *PRUDPEndPoint) handleConnect(packet PRUDPPacketInterface) {
 	ack.SetSessionID(connection.ServerSessionID)
 	ack.SetSequenceID(1)
 
-	if ack, ok := ack.(*PRUDPPacketV1); ok {
+	switch ack := ack.(type) {
+	case *PRUDPPacketV1:
 		// * At this stage the client and server have already
 		// * negotiated what they each can support, so configure
 		// * the client now and just send the client back the
@@ -329,7 +340,19 @@ func (pep *PRUDPEndPoint) handleConnect(packet PRUDPPacketInterface) {
 		connection.InitializeSlidingWindows(ack.MaximumSubstreamID)
 		connection.InitializePacketDispatchQueues(ack.MaximumSubstreamID)
 		connection.OutgoingUnreliableSequenceIDCounter = NewCounter[uint16](packet.(*PRUDPPacketV1).InitialUnreliableSequenceID)
-	} else {
+	case *PRUDPPacketLite:
+		in := packet.(*PRUDPPacketLite)
+		ack.maximumSubstreamID = in.maximumSubstreamID
+		ack.minorVersion = in.minorVersion
+		if ack.minorVersion == 0 {
+			ack.minorVersion = 1
+		}
+		ack.supportedFunctions = pep.Server.SupportedFunctions & in.supportedFunctions
+
+		connection.InitializeSlidingWindows(ack.maximumSubstreamID)
+		connection.InitializePacketDispatchQueues(ack.maximumSubstreamID)
+		connection.OutgoingUnreliableSequenceIDCounter = NewCounter[uint16](in.initialUnreliableSequenceID)
+	default:
 		connection.InitializeSlidingWindows(0)
 		connection.InitializePacketDispatchQueues(0)
 	}
@@ -662,7 +685,12 @@ func (pep *PRUDPEndPoint) HandleUnreliable(packet PRUDPPacketInterface) {
 		return
 	}
 
-	payload := packet.processUnreliableCrypto()
+	var payload []byte
+	if packet.Version() != 2 {
+		payload = packet.processUnreliableCrypto()
+	} else {
+		payload = packet.Payload()
+	}
 
 	message := NewRMCMessage(pep)
 	err := message.FromBytes(payload)

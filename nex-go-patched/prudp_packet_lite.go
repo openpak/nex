@@ -318,6 +318,9 @@ func (p *PRUDPPacketLite) CalculateConnectionSignature(addr net.Addr) ([]byte, e
 	switch v := addr.(type) {
 	case *net.TCPAddr:
 		ip = v.IP.To4()
+		if ip == nil {
+			ip = v.IP.To16()
+		}
 		port = v.Port
 	default:
 		return nil, fmt.Errorf("Unsupported network type: %T", addr)

@@ -207,6 +207,17 @@ func (ps *PRUDPServer) ListenWebSocketSecure(port int, certFile, keyFile string)
 	ps.websocketServer.listenSecure(port, certFile, keyFile)
 }
 
+// ServeWebSocket serves PRUDPLite (sniffed WebSocket or bare stream) on an already-open listener.
+func (ps *PRUDPServer) ServeWebSocket(ln net.Listener) error {
+	ps.initPRUDPv1ConnectionSignatureKey()
+
+	ps.websocketServer = &WebSocketServer{
+		prudpServer: ps,
+	}
+
+	return ps.websocketServer.serve(ln)
+}
+
 func (ps *PRUDPServer) initPRUDPv1ConnectionSignatureKey() {
 	// * Ensure the server has a key for PRUDPv1 connection signatures
 	if len(ps.PRUDPv1ConnectionSignatureKey) != 16 {
@@ -219,6 +230,25 @@ func (ps *PRUDPServer) initPRUDPv1ConnectionSignatureKey() {
 }
 
 func (ps *PRUDPServer) handleSocketMessage(packetData []byte, address net.Addr, webSocketConnection *gws.Conn) error {
+	packets := ps.decodePackets(packetData)
+	for _, packet := range packets {
+		go ps.processPacket(packet, address, webSocketConnection)
+	}
+
+	return nil
+}
+
+func (ps *PRUDPServer) handleSocketMessageStream(packetData []byte, address net.Addr, stream streamSender) error {
+	packets := ps.decodePackets(packetData)
+	socket := newStreamSocketConnection(ps, address, stream)
+	for _, packet := range packets {
+		ps.processPacketSocket(packet, socket)
+	}
+
+	return nil
+}
+
+func (ps *PRUDPServer) decodePackets(packetData []byte) []PRUDPPacketInterface {
 	// * Check that the message is long enough for initial parsing
 	if len(packetData) < 2 {
 		return nil
@@ -240,14 +270,15 @@ func (ps *PRUDPServer) handleSocketMessage(packetData []byte, address net.Addr, 
 		packets, _ = NewPRUDPPacketsV0(ps, nil, readStream)
 	}
 
-	for _, packet := range packets {
-		go ps.processPacket(packet, address, webSocketConnection)
-	}
-
-	return nil
+	return packets
 }
 
 func (ps *PRUDPServer) processPacket(packet PRUDPPacketInterface, address net.Addr, webSocketConnection *gws.Conn) {
+	ps.processPacketSocket(packet, NewSocketConnection(ps, address, webSocketConnection))
+}
+
+func (ps *PRUDPServer) processPacketSocket(packet PRUDPPacketInterface, socket *SocketConnection) {
+	address := socket.Address
 	if !ps.Endpoints.Has(packet.DestinationVirtualPortStreamID()) {
 		logger.Warningf("Client %s trying to connect to unbound PRUDPEndPoint %d", logTag(address.String()), packet.DestinationVirtualPortStreamID())
 		return
@@ -292,7 +323,6 @@ func (ps *PRUDPServer) processPacket(packet PRUDPPacketInterface, address net.Ad
 		return
 	}
 
-	socket := NewSocketConnection(ps, address, webSocketConnection)
 	endpoint.processPacket(packet, socket)
 }
 
@@ -363,12 +393,17 @@ func (ps *PRUDPServer) sendPacket(packet PRUDPPacketInterface) {
 					logger.Error(err.Error())
 				}
 
-				encryptedPayload, err := slidingWindow.streamSettings.EncryptionAlgorithm.Encrypt(compressedPayload)
-				if err != nil {
-					logger.Error(err.Error())
-				}
+				// * PRUDPLite does not encrypt payloads, since they go over TLS/WSS
+				if packetCopy.Version() != 2 {
+					encryptedPayload, err := slidingWindow.streamSettings.EncryptionAlgorithm.Encrypt(compressedPayload)
+					if err != nil {
+						logger.Error(err.Error())
+					}
 
-				packetCopy.SetPayload(encryptedPayload)
+					packetCopy.SetPayload(encryptedPayload)
+				} else {
+					packetCopy.SetPayload(compressedPayload)
+				}
 			}
 		} else {
 			// * PRUDPLite does not encrypt payloads, since they go over WSS
@@ -401,18 +436,12 @@ func (ps *PRUDPServer) SendRaw(socket *SocketConnection, data []byte) {
 
 	var err error
 
-	if address, ok := socket.Address.(*net.UDPAddr); ok && ps.udpSocket != nil {
+	if socket.stream != nil {
+		err = socket.stream.SendFrame(data)
+	} else if address, ok := socket.Address.(*net.UDPAddr); ok && ps.udpSocket != nil {
 		_, err = ps.udpSocket.WriteToUDP(data, address)
 	} else if socket.WebSocketConnection != nil {
-		// Switch titles speak raw PRUDPLite over the TCP stream without ever completing a
-		// websocket upgrade (the read path above accepts bare 0x80 packets for exactly this
-		// reason). They cannot parse websocket-framed responses, and gws frames
-		// WriteMessage. Write unframed through the underlying connection instead.
-		if netConn := socket.WebSocketConnection.NetConn(); netConn != nil {
-			_, err = netConn.Write(data)
-		} else {
-			err = socket.WebSocketConnection.WriteMessage(gws.OpcodeBinary, data)
-		}
+		err = socket.WebSocketConnection.WriteMessage(gws.OpcodeBinary, data)
 	}
 
 	if err != nil {

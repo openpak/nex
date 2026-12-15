@@ -6,6 +6,13 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.4 - 2026-12-15
+
+- `nex-go-patched`: fix Switch PRUDPLite / WebSocket auth transport (resolves MHGU `2306-0502`, prds#539):
+  - `websocket_server.go` / `prudp_server.go`: sniff each TCP/TLS connection's first bytes (`GET ` -> HTTP/1.1 WebSocket upgrade echoing `Sec-WebSocket-Protocol` and framing all writes as RFC 6455 binary messages; otherwise bare `0x80` PRUDPLite framing) instead of combining an HTTP-only `gws` reader with raw `NetConn().Write` output.
+  - `prudp_server.go` / `prudp_endpoint.go`: skip RC4 payload encryption on outgoing reliable PRUDPLite (`Version() == 2`) DATA packets and unreliable incoming PRUDPLite packets, matching TLS-carried plaintext PRUDPLite.
+  - `prudp_endpoint.go` / `prudp_packet_lite.go`: negotiate PRUDPLite `SYN-ACK`/`CONNECT-ACK` support options (`minorVersion`, `supportedFunctions`, `maximumSubstreamID`, `initialUnreliableSequenceID`), echo `SYN` sequence ID, and add an IPv6 fallback to `CalculateConnectionSignature`.
+
 ## v1.25.3 - 2026-12-15
 
 - `nexhost`: emit `[ANOMALY] code=mhgu_health_bridge_refused sev=error audience=dev` when `monster-hunter-generations-ultimate` fails to bind or serve its `/healthz` listener so `openpak-logd` surfaces bridge listener failures in Community Staff → Logs (prds#366).

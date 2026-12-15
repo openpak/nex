@@ -131,7 +131,11 @@ mode is *less* code than two servers, not more — it is one server with two end
 
 `NEX_TRANSPORT` picks the transport, and picking websocket also picks PRUDP Lite — nex-go
 reads a packet as Lite only when a websocket server is present, so they are one switch, not
-two. A console connects over `wss`, and OpenPak runs both TLS shapes: Traefik terminating and
+two. The websocket listener sniffs each connection's first bytes: an HTTP/1.1 WebSocket
+upgrade (`GET `) is answered with `101 Switching Protocols` (echoing `Sec-WebSocket-Protocol`
+when offered) and served in RFC 6455 binary frames, while bare `0x80` PRUDPLite streams are
+read and written unframed; PRUDPLite payloads stay unencrypted inside TLS in both directions.
+A console connects over `wss`, and OpenPak runs both TLS shapes: Traefik terminating and
 forwarding plain `ws`, or Traefik passing the SNI through to a listener that terminates
 itself, which is what the 21xxx range in ports.md exists for. `NEX_TLS_CERT` and `NEX_TLS_KEY`
 select the second; setting exactly one of them is refused, because a half-configured pair
