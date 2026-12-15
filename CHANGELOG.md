@@ -6,6 +6,17 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.1 - 2026-12-15
+
+- NAT gating & matchmaking hardening across Wii U / 3DS titles:
+  - Bumped `github.com/openpak/nex-protocols-common-go/v2` to `v2.6.2-openpak.4` (NAT classification with Pia flag masking, StationURL NAT preservation on Register/RegisterEx/ReplaceURL/ReportNATProperties, room-wide NAT compatibility gating on search/join/GetSessionURLs, UpdateSessionHost ownership checks, and disconnect/migration fixes).
+  - `mmlegacy`: filter `FindByOwner` and `FindMatchmakeSessionByParticipant` results by NAT compatibility (`CanJoinGatheringNAT`).
+  - `titles/puyo-puyo-tetris`: restore owner check on `CloseParticipation` and `OpenParticipation` (return `PermissionDenied` for non-owners).
+  - `titles/wiiu-chat`: enforce caller ownership on `UnregisterGathering`, verify call participation on `GetSessionUrls`, and nil-check offline caller connections instead of panicking.
+  - `titles/mario-kart-8`: enforce password checks alongside NAT-gated `CanJoinMatchmakeSession` in `joinWithExtraParticipants`.
+  - `titles/minecraft-wiiu`: enforce NAT compatibility gating in `gameSpecificCanJoinMatchmakeSession` for P2P rooms.
+  - `titles/terraria`: advertise open NAT (`natm=1;natf=1`) on cross-play relay StationURLs.
+
 ## v1.25.0 - 2026-12-14
 
 - Mario Kart 8 (Wii U) Weekend Cups (`titles/mario-kart-8/`):

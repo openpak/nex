@@ -9,9 +9,19 @@ import (
 )
 
 func UnregisterGathering(err error, packet nex.PacketInterface, callID uint32, idGathering types.UInt32) (*nex.RMCMessage, *nex.Error) {
-	caller := types.NewPID(uint64(idGathering)) // Gathering ID and caller are the same here
+	if err != nil {
+		return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
+	}
+	if packet == nil || packet.Sender() == nil {
+		return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, "missing sender")
+	}
 
-	database.EndCall(caller)
+	caller := types.NewPID(uint64(idGathering)) // Gathering ID and caller are the same here
+	if !packet.Sender().PID().Equals(caller) {
+		return nil, nex.NewError(nex.ResultCodes.RendezVous.PermissionDenied, "not gathering owner")
+	}
+
+	endCall(caller)
 
 	success := types.NewBool(true)
 
@@ -25,3 +35,5 @@ func UnregisterGathering(err error, packet nex.PacketInterface, callID uint32, i
 
 	return rmcResponse, nil
 }
+
+var endCall = database.EndCall

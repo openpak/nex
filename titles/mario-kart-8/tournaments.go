@@ -440,6 +440,12 @@ func (s *Server) joinWithExtraParticipants(in *nex.ByteStreamIn, conn *nex.PRUDP
 	if nexErr != nil {
 		return nexErr
 	}
+	if bool(session.UserPasswordEnabled) {
+		return nex.NewError(nex.ResultCodes.RendezVous.MatchmakeSessionUserPasswordUnmatch, "session requires user password")
+	}
+	if bool(session.SystemPasswordEnabled) {
+		return nex.NewError(nex.ResultCodes.RendezVous.MatchmakeSessionSystemPasswordUnmatch, "session requires system password")
+	}
 	if nexErr := common_globals.CanJoinMatchmakeSession(s.matchmaking, conn.PID(), session); nexErr != nil {
 		return nexErr
 	}

@@ -14,3 +14,16 @@ func GetCallInfoByCaller(caller types.PID) (caller_pid types.PID, target_pid typ
 	}
 	return caller_pid, target_pid, ringing
 }
+
+// IsCallParticipant reports whether peer is the callee of an ongoing call initiated by caller.
+func IsCallParticipant(caller, peer types.PID) bool {
+	if Postgres == nil {
+		return false
+	}
+	var exists bool
+	if err := Postgres.QueryRow(`SELECT EXISTS(SELECT 1 FROM ongoingcalls WHERE caller_pid = $1 AND target_pid = $2);`, caller, peer).Scan(&exists); err != nil {
+		globals.Logger.Warning(err.Error())
+		return false
+	}
+	return exists
+}

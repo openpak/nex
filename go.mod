@@ -78,4 +78,4 @@ replace github.com/PretendoNetwork/nex-go/v2 => ./nex-go-patched
 //   github.com/openpak/nex-protocols-common-go   branch openpak, from b5bf44f
 replace github.com/PretendoNetwork/nex-protocols-go/v2 => github.com/openpak/nex-protocols-go/v2 v2.3.8-openpak.2
 
-replace github.com/PretendoNetwork/nex-protocols-common-go/v2 => github.com/openpak/nex-protocols-common-go/v2 v2.6.2-openpak.3
+replace github.com/PretendoNetwork/nex-protocols-common-go/v2 => github.com/openpak/nex-protocols-common-go/v2 v2.6.2-openpak.4

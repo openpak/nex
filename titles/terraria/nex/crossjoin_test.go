@@ -85,4 +85,10 @@ func TestCrossJoinAllowedWithRelay(t *testing.T) {
 	if v, ok := u.ParamValue("PID"); !ok || v != "4242" {
 		t.Fatalf("PID %q", v)
 	}
+	if v, ok := u.ParamValue("natm"); !ok || v != "1" {
+		t.Fatalf("natm %q, want 1", v)
+	}
+	if v, ok := u.ParamValue("natf"); !ok || v != "1" {
+		t.Fatalf("natf %q, want 1", v)
+	}
 }

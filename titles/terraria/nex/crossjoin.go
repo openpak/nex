@@ -47,7 +47,7 @@ func crossJoinError(gid types.UInt32, joinerPID uint32) *nex.Error {
 // PIA constant id. Fields follow a NEX public station URL (type 3 = public, stream 10 / sid 15 as the game's own station).
 func relayStationURL(ownerPID uint32) types.StationURL {
 	host, port, _ := strings.Cut(globals.RelayStation, ":")
-	return types.NewStationURL(types.String(fmt.Sprintf("prudp:/address=%s;port=%s;PID=%d;sid=15;stream=10;type=3;natm=0;natf=0;upnp=0;pmp=0;probeinit=0", host, port, ownerPID)))
+	return types.NewStationURL(types.String(fmt.Sprintf("prudp:/address=%s;port=%s;PID=%d;sid=15;stream=10;type=3;natm=1;natf=1;upnp=0;pmp=0;probeinit=0", host, port, ownerPID)))
 }
 
 // relaySessionURLs wraps GetSessionURLs: a cross room answers the relay's station URL (relay configured), everything else the

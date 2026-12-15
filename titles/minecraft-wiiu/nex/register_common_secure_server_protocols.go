@@ -93,6 +93,9 @@ func gameSpecificCanJoinMatchmakeSession(manager *commonglobals.MatchmakingManag
 	if !session.OpenParticipation {
 		return nex.NewError(nex.ResultCodes.RendezVous.PermissionDenied, "Gathering is not open to new participants")
 	}
+	if !commonglobals.CanJoinGatheringNAT(manager, pid, session.Gathering) {
+		return nex.NewError(nex.ResultCodes.RendezVous.SessionVoid, "incompatible NAT")
+	}
 
 	isPublic := false
 	attrib := session.Attributes[0]

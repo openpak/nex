@@ -152,7 +152,7 @@ func findByOwner(manager *common_globals.MatchmakingManager) func(error, nex.Pac
 			common_globals.Logger.Error(err.Error())
 			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
 		}
-		_, endpoint := endpointOf(packet)
+		connection, endpoint := endpointOf(packet)
 
 		// A console that wants "everything" sends length 0 or offset 0xFFFFFFFF; neither is
 		// a range, and passed through they mean LIMIT 0 and an offset past every row.
@@ -181,6 +181,9 @@ func findByOwner(manager *common_globals.MatchmakingManager) func(error, nex.Pac
 				common_globals.Logger.Critical(serr.Error())
 				continue
 			}
+			if !common_globals.CanJoinGatheringNAT(manager, connection.PID(), session.Gathering) {
+				continue
+			}
 			holder := match_making_types.NewGatheringHolder()
 			holder.Object = session.Copy().(match_making_types.MatchmakeSession)
 			holders = append(holders, holder)
@@ -200,7 +203,7 @@ func findByParticipant(manager *common_globals.MatchmakingManager) func(error, n
 			common_globals.Logger.Error(err.Error())
 			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
 		}
-		_, endpoint := endpointOf(packet)
+		connection, endpoint := endpointOf(packet)
 
 		manager.Mutex.RLock()
 		rows, qerr := manager.Database.Query(`SELECT `+sessionColumns+`
@@ -218,6 +221,9 @@ func findByParticipant(manager *common_globals.MatchmakingManager) func(error, n
 			result := match_making_types.NewFindMatchmakeSessionByParticipantResult()
 			if serr := scanSession(rows, endpoint, &result.Session); serr != nil {
 				common_globals.Logger.Critical(serr.Error())
+				continue
+			}
+			if !common_globals.CanJoinGatheringNAT(manager, connection.PID(), result.Session.Gathering) {
 				continue
 			}
 			results = append(results, result)
