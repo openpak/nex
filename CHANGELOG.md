@@ -6,6 +6,10 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.3 - 2026-12-15
+
+- `nexhost`: emit `[ANOMALY] code=mhgu_health_bridge_refused sev=error audience=dev` when `monster-hunter-generations-ultimate` fails to bind or serve its `/healthz` listener so `openpak-logd` surfaces bridge listener failures in Community Staff → Logs (prds#366).
+
 ## v1.25.2 - 2026-12-15
 
 - `nexhost`: support comma-separated private listen addresses in `NEX_HTTP_ADDR` (both `Host.Run` and `ServeHealth`) so host-network titles such as MHGU can bind both loopback and a private bridge interface without exposing `/healthz` on `0.0.0.0` (prds#366).

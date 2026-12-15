@@ -1,9 +1,11 @@
 package nexhost
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -574,4 +576,37 @@ func TestListenHTTPAddrsMultiBind(t *testing.T) {
 		t.Fatalf("first listener leaked after second bind failed: %v", err)
 	}
 	_ = rebind.Close()
+}
+
+func TestServeHealthEmitsMHGUAnomalyOnBindFailure(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+
+	var buf bytes.Buffer
+	origOut := log.Writer()
+	log.SetOutput(&buf)
+	defer log.SetOutput(origOut)
+
+	origMux := HealthMux
+	defer func() { HealthMux = origMux }()
+
+	HealthMux = http.NewServeMux()
+	if err := ServeHealth(taken.Addr().String(), "monster-hunter-generations-ultimate"); err == nil {
+		t.Fatal("expected ServeHealth bind conflict")
+	}
+	if !strings.Contains(buf.String(), "[ANOMALY] code=mhgu_health_bridge_refused sev=error audience=dev") {
+		t.Fatalf("missing MHGU health anomaly in log: %q", buf.String())
+	}
+
+	buf.Reset()
+	HealthMux = http.NewServeMux()
+	if err := ServeHealth(taken.Addr().String(), "mario-kart-8"); err == nil {
+		t.Fatal("expected ServeHealth bind conflict")
+	}
+	if strings.Contains(buf.String(), "mhgu_health_bridge_refused") {
+		t.Fatalf("non-MHGU title emitted MHGU anomaly: %q", buf.String())
+	}
 }

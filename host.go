@@ -215,6 +215,13 @@ func listenHTTPAddrs(spec string) ([]net.Listener, error) {
 	return lns, nil
 }
 
+func logHealthBridgeAnomaly(title string) {
+	t := strings.TrimSpace(title)
+	if strings.EqualFold(t, "monster-hunter-generations-ultimate") || strings.EqualFold(t, "mhgu") {
+		log.Printf("[ANOMALY] code=mhgu_health_bridge_refused sev=error audience=dev")
+	}
+}
+
 // ServeHealth answers GET /healthz on addr (single or comma-separated TCP
 // listen addresses) for a Run-shaped title, so "is it up" is an HTTP
 // question for every title regardless of who owns the PRUDP listeners. It returns as soon as
@@ -229,11 +236,16 @@ func ServeHealth(addr, title string) error {
 	mountErase(mux, NewEraserFromEnv(title))
 	lns, err := listenHTTPAddrs(addr)
 	if err != nil {
+		logHealthBridgeAnomaly(title)
 		return err
 	}
 	for _, ln := range lns {
 		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-		go func(l net.Listener) { _ = srv.Serve(l) }(ln)
+		go func(l net.Listener) {
+			if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logHealthBridgeAnomaly(title)
+			}
+		}(ln)
 	}
 	return nil
 }
@@ -596,6 +608,7 @@ func (h *Host) Run() error {
 	mountErase(mux, NewEraserFromEnv(h.Config.Title, h.Config.DatabaseURL))
 	lns, err := listenHTTPAddrs(h.Config.HTTPAddr)
 	if err != nil {
+		logHealthBridgeAnomaly(h.Config.Title)
 		return err
 	}
 
@@ -620,7 +633,13 @@ func (h *Host) Run() error {
 	errCh := make(chan error, len(lns))
 	for _, ln := range lns {
 		srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-		go func(l net.Listener) { errCh <- srv.Serve(l) }(ln)
+		go func(l net.Listener) {
+			err := srv.Serve(l)
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
+				logHealthBridgeAnomaly(h.Config.Title)
+			}
+			errCh <- err
+		}(ln)
 	}
 	return <-errCh
 }

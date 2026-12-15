@@ -90,7 +90,7 @@ NEX_TITLE=<title> go run ./cmd/nexd
 | Variable | Value |
 | --- | --- |
 | `NEX_TITLE` | The module name, for example `mario-kart-8-deluxe`. Unset runs the bare host |
-| `NEX_HTTP_ADDR` | Listen address (or comma-separated list of private listen addresses, for example `127.0.0.1:22122,10.0.0.249:22122`) for `/healthz` and internal routes; defaults to `:<port_base+2>` |
+| `NEX_HTTP_ADDR` | Listen address (or comma-separated list of private listen addresses, for example `127.0.0.1:22122,10.0.0.249:22122`) for `/healthz` and internal routes; defaults to `:<port_base+2>`. For `monster-hunter-generations-ultimate`, listener bind or serve failures also emit `[ANOMALY] code=mhgu_health_bridge_refused sev=error audience=dev` |
 | `RANKINGS_ADDR` | Listen address (for example `:9090`) of the read-only rankings endpoint on titles that store scores; unset = off. Container network only |
 | `REWARDS_EVENTS_URL`, `REWARDS_EVENTS_KEY`, `REWARDS_SESSION_MIN` | Rewards events; titles on Postgres matchmaking report online sessions as `game_sessions.<title>` (list in the changelog). Unset = off |
 | `NEX_TLS_CERT`, `NEX_TLS_KEY` | Leaf certificate and key, when the proxy passes SNI through instead of terminating TLS |
