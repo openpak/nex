@@ -6,6 +6,12 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.6 - 2026-12-16
+
+- `nexhost` / `nex-go-patched`: fix silent `2306-0112` (`Core::Timeout`) on Switch `0x0A.0x06` / `0x0A.0x02` fallback logins and add `NEX_SECURE_TRANSPORT=dual` (prds#551):
+  - `login.go`: call `nex-protocols-go/v2/globals.Respond` directly when the tolerant fallback parser recovers a `ValidateAndRequestTicketWithParam` (`0x0A.0x06`) or `ValidateAndRequestTicketWithCustomData` (`0x0A.0x02`) login after a strict param decode error — `nex-protocols-go`'s wrapper discards the returned `*nex.RMCMessage` on param extraction errors, causing MHGU's login response to never be transmitted on the wire. Also log the non-secret trailing parameter bytes after `ExtraData`.
+  - `host.go` / `nex-go-patched/prudp_server.go`: add `NEX_SECURE_TRANSPORT=dual` so a two-listener title can serve both TLS/WebSocket (`PRUDPLite`) and raw PRUDP UDP concurrently on its secure port, with race-free signature-key initialization (`sync.Once` + `atomic.Bool`).
+
 ## v1.25.5 - 2026-12-15
 
 - `nex-go-patched` / `nexhost`: fix Switch `0x0A.0x06` (`ValidateAndRequestTicketWithParam`) `Core::InvalidArgument` (`2306-0111`) on MHGU (prds#546):

@@ -30,6 +30,7 @@ import (
 
 	nex "github.com/PretendoNetwork/nex-go/v2"
 	"github.com/PretendoNetwork/nex-go/v2/types"
+	protocol_globals "github.com/PretendoNetwork/nex-protocols-go/v2/globals"
 	ticket_granting "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting"
 	ticket_granting_types "github.com/PretendoNetwork/nex-protocols-go/v2/ticket-granting/types"
 )
@@ -48,11 +49,12 @@ func (h *Host) validateAndRequestTicketWithParam(err error, packet nex.PacketInt
 		var fbUser string
 		var fbExtra types.DataHolder
 		var fbPlatformPID bool
-		if fbErr := parseSwitchTicketParam(endpoint, packet.RMCMessage().Parameters, &fbUser, &fbExtra, &fbPlatformPID); fbErr != nil {
+		var tailHex string
+		if fbErr := parseSwitchTicketParam(endpoint, packet.RMCMessage().Parameters, &fbUser, &fbExtra, &fbPlatformPID, &tailHex); fbErr != nil {
 			log.Printf("[%s] login param parse failed: %v (fallback: %v)", h.Config.Title, err, fbErr)
 			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
 		}
-		log.Printf("[%s] login param parsed via fallback after strict error: %v", h.Config.Title, err)
+		log.Printf("[%s] login param parsed via fallback after strict error: %v (tail=%s)", h.Config.Title, err, tailHex)
 		username = fbUser
 		extraData = fbExtra
 		platformPIDRequested = fbPlatformPID
@@ -85,6 +87,12 @@ func (h *Host) validateAndRequestTicketWithParam(err error, packet nex.PacketInt
 	response.ProtocolID = ticket_granting.ProtocolID
 	response.MethodID = ticket_granting.MethodLoginWithContext
 	response.CallID = callID
+	if err != nil {
+		// nex-protocols-go discards the returned *nex.RMCMessage when parameter
+		// extraction returned an error, so transmit the fallback reply directly.
+		protocol_globals.Respond(packet, response)
+		return nil, nil
+	}
 	return response, nil
 }
 
@@ -131,6 +139,12 @@ func (h *Host) validateAndRequestTicketWithCustomData(err error, packet nex.Pack
 	response.ProtocolID = ticket_granting.ProtocolID
 	response.MethodID = ticket_granting.MethodLoginEx
 	response.CallID = callID
+	if err != nil {
+		// nex-protocols-go discards the returned *nex.RMCMessage when parameter
+		// extraction returned an error, so transmit the fallback reply directly.
+		protocol_globals.Respond(packet, response)
+		return nil, nil
+	}
 	return response, nil
 }
 
@@ -194,7 +208,7 @@ func authenticationToken(extraData types.DataHolder) (string, bool) {
 // parseSwitchTicketParam tolerantly extracts username, AuthenticationInfo token, and optional
 // PlatformTypeForPlatformPID from a raw ValidateAndRequestTicketParam body when strict struct
 // decoding disagrees with a Switch title's trailing fields or AuthenticationInfo layout.
-func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut *string, extraOut *types.DataHolder, platformPIDOut *bool) error {
+func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut *string, extraOut *types.DataHolder, platformPIDOut *bool, tailHexOut *string) error {
 	s := nex.NewByteStreamIn(raw, endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
 	var hdr types.Structure
 	if err := hdr.ExtractHeaderFrom(s); err != nil {
@@ -215,12 +229,18 @@ func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut
 	*extraOut = holder
 	// Optional trailing fields after ExtraData: IgnoreAPIVersionCheck (1B),
 	// APIVersionGeneral (4B), APIVersionCustom (4B), PlatformTypeForPlatformPID (4B).
-	if s.Remaining() >= 1+4+4 {
-		_, _ = s.Read(9)
-		if s.Remaining() >= 4 {
-			if pt, err := s.ReadUInt32LE(); err == nil && pt != 0 {
-				*platformPIDOut = true
-			}
+	tail := s.ReadRemaining()
+	if tailHexOut != nil {
+		sample := tail
+		if len(sample) > 32 {
+			sample = sample[:32]
+		}
+		*tailHexOut = hex.EncodeToString(sample)
+	}
+	if len(tail) >= 1+4+4+4 {
+		ts := nex.NewByteStreamIn(tail[9:], endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
+		if pt, err := ts.ReadUInt32LE(); err == nil && pt != 0 {
+			*platformPIDOut = true
 		}
 	}
 	return nil

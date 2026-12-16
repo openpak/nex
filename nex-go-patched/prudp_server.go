@@ -9,6 +9,8 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/PretendoNetwork/nex-go/v2/constants"
@@ -50,6 +52,8 @@ func EnableBasicUDPHealthCheck(port int) {
 type PRUDPServer struct {
 	udpSocket                     *net.UDPConn
 	websocketServer               *WebSocketServer
+	wsActive                      atomic.Bool
+	sigKeyOnce                    sync.Once
 	Endpoints                     *MutexMap[uint8, *PRUDPEndPoint]
 	SupportedFunctions            uint32
 	AccessKey                     string
@@ -189,44 +193,52 @@ func (ps *PRUDPServer) listenDatagram(quit chan struct{}) {
 func (ps *PRUDPServer) ListenWebSocket(port int) {
 	ps.initPRUDPv1ConnectionSignatureKey()
 
-	ps.websocketServer = &WebSocketServer{
+	ws := &WebSocketServer{
 		prudpServer: ps,
 	}
+	ps.websocketServer = ws
+	ps.wsActive.Store(true)
 
-	ps.websocketServer.listen(port)
+	ws.listen(port)
 }
 
 // ListenWebSocketSecure starts a PRUDP server on a given port using a secure (TLS) WebSocket server
 func (ps *PRUDPServer) ListenWebSocketSecure(port int, certFile, keyFile string) {
 	ps.initPRUDPv1ConnectionSignatureKey()
 
-	ps.websocketServer = &WebSocketServer{
+	ws := &WebSocketServer{
 		prudpServer: ps,
 	}
+	ps.websocketServer = ws
+	ps.wsActive.Store(true)
 
-	ps.websocketServer.listenSecure(port, certFile, keyFile)
+	ws.listenSecure(port, certFile, keyFile)
 }
 
 // ServeWebSocket serves PRUDPLite (sniffed WebSocket or bare stream) on an already-open listener.
 func (ps *PRUDPServer) ServeWebSocket(ln net.Listener) error {
 	ps.initPRUDPv1ConnectionSignatureKey()
 
-	ps.websocketServer = &WebSocketServer{
+	ws := &WebSocketServer{
 		prudpServer: ps,
 	}
+	ps.websocketServer = ws
+	ps.wsActive.Store(true)
 
-	return ps.websocketServer.serve(ln)
+	return ws.serve(ln)
 }
 
 func (ps *PRUDPServer) initPRUDPv1ConnectionSignatureKey() {
-	// * Ensure the server has a key for PRUDPv1 connection signatures
-	if len(ps.PRUDPv1ConnectionSignatureKey) != 16 {
-		ps.PRUDPv1ConnectionSignatureKey = make([]byte, 16)
-		_, err := rand.Read(ps.PRUDPv1ConnectionSignatureKey)
-		if err != nil {
-			panic(err)
+	ps.sigKeyOnce.Do(func() {
+		// * Ensure the server has a key for PRUDPv1 connection signatures
+		if len(ps.PRUDPv1ConnectionSignatureKey) != 16 {
+			ps.PRUDPv1ConnectionSignatureKey = make([]byte, 16)
+			_, err := rand.Read(ps.PRUDPv1ConnectionSignatureKey)
+			if err != nil {
+				panic(err)
+			}
 		}
-	}
+	})
 }
 
 func (ps *PRUDPServer) handleSocketMessage(packetData []byte, address net.Addr, webSocketConnection *gws.Conn) error {
@@ -262,7 +274,7 @@ func (ps *PRUDPServer) decodePackets(packetData []byte) []PRUDPPacketInterface {
 	// * with that same type. Also keep reading from the stream
 	// * until no more data is left, to account for multiple
 	// * packets being sent at once
-	if ps.websocketServer != nil && packetData[0] == 0x80 {
+	if ps.wsActive.Load() && packetData[0] == 0x80 {
 		packets, _ = NewPRUDPPacketsLite(ps, nil, readStream)
 	} else if bytes.Equal(packetData[:2], []byte{0xEA, 0xD0}) {
 		packets, _ = NewPRUDPPacketsV1(ps, nil, readStream)

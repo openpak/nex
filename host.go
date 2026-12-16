@@ -300,8 +300,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("NEX_STATION_SCHEME=%q: want prudps or prudp", c.StationScheme)
 	case c.Transport != "udp" && c.Transport != "websocket":
 		return fmt.Errorf("NEX_TRANSPORT=%q: want udp or websocket", c.Transport)
-	case c.SecureTransport != "" && c.SecureTransport != "udp" && c.SecureTransport != "websocket":
-		return fmt.Errorf("NEX_SECURE_TRANSPORT=%q: want udp or websocket", c.SecureTransport)
+	case c.SecureTransport != "" && c.SecureTransport != "udp" && c.SecureTransport != "websocket" && c.SecureTransport != "dual":
+		return fmt.Errorf("NEX_SECURE_TRANSPORT=%q: want udp, websocket, or dual", c.SecureTransport)
 	case c.SecureTransport != "" && c.SingleListener():
 		// One listener carries both streams, so there is only one transport to pick.
 		return errors.New("NEX_SECURE_TRANSPORT is set but NEX_SECURE_STREAM_ID makes one listener carry both streams")
@@ -661,18 +661,32 @@ func (h *Host) Run() error {
 // transportName says which of the three listener shapes is running. A console failing its
 // TLS handshake against a plain ws listener looks like silence, so this is worth a line.
 func (h *Host) transportName(transport string) string {
-	if transport != "websocket" {
+	switch transport {
+	case "dual":
+		if h.Config.TLSCert != "" {
+			return "wss (TLS terminated here) + udp"
+		}
+		return "ws (TLS at the front proxy) + udp"
+	case "websocket":
+		if h.Config.TLSCert != "" {
+			return "wss (TLS terminated here)"
+		}
+		return "ws (TLS at the front proxy)"
+	default:
 		return "udp"
 	}
-	if h.Config.TLSCert != "" {
-		return "wss (TLS terminated here)"
-	}
-	return "ws (TLS at the front proxy)"
 }
 
 // listen blocks; both callers run it in a goroutine.
 func (h *Host) listen(server *nex.PRUDPServer, port int, transport string) {
 	switch {
+	case transport == "dual":
+		go server.Listen(port)
+		if h.Config.TLSCert != "" {
+			server.ListenWebSocketSecure(port, h.Config.TLSCert, h.Config.TLSKey)
+		} else {
+			server.ListenWebSocket(port)
+		}
 	case transport == "websocket" && h.Config.TLSCert != "":
 		server.ListenWebSocketSecure(port, h.Config.TLSCert, h.Config.TLSKey)
 	case transport == "websocket":

@@ -401,7 +401,9 @@ func TestMHGUAuthSwitchU32TokenTypeAndFallback(t *testing.T) {
 	}{
 		{name: "u32_token_type_no_platform_pid", platformForPID: 0, extraTrailing: nil, wantPlatformID: 0},
 		{name: "u32_token_type_with_platform_pid", platformForPID: 3, extraTrailing: nil, wantPlatformID: 1800000123},
-		{name: "extra_trailing_bytes_fallback", platformForPID: 3, extraTrailing: []byte{0xDE, 0xAD}, wantPlatformID: 1800000123},
+		{name: "extra_trailing_bytes_after_platform_pid", platformForPID: 3, extraTrailing: []byte{0xDE, 0xAD}, wantPlatformID: 1800000123},
+		{name: "short_trailing_byte_triggers_fallback_response", platformForPID: 0, extraTrailing: []byte{0x01}, wantPlatformID: 0},
+		{name: "two_trailing_bytes_trigger_fallback_response", platformForPID: 0, extraTrailing: []byte{0x01, 0x02}, wantPlatformID: 0},
 	}
 
 	for _, tc := range cases {
@@ -483,5 +485,26 @@ func TestMHGUAuthSwitchU32TokenTypeAndFallback(t *testing.T) {
 				t.Fatalf("PlatformPID = %d, want %d", res.PlatformPID, tc.wantPlatformID)
 			}
 		})
+	}
+}
+
+// TestMHGUDualSecureTransportConfig verifies NEX_SECURE_TRANSPORT=dual validates
+// in two-listener mode and is rejected in single-listener mode.
+func TestMHGUDualSecureTransportConfig(t *testing.T) {
+	cfg := testConfig()
+	cfg.Transport = "websocket"
+	cfg.SecureTransport = "dual"
+	cfg.StreamID = 1
+	cfg.SecureStreamID = 1
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("two-listener dual secure transport rejected: %v", err)
+	}
+	h := New2(t, cfg)
+	if got := h.transportName("dual"); got != "ws (TLS at the front proxy) + udp" {
+		t.Fatalf("transportName(dual) = %q", got)
+	}
+	cfg.SecureStreamID = 2
+	if err := cfg.validate(); err == nil {
+		t.Fatal("single-listener dual secure transport was accepted")
 	}
 }
