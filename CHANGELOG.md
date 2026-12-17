@@ -6,6 +6,13 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.8 - 2026-12-17
+
+- `mmlegacy`: implement `MatchmakeExtension::UpdateMatchmakeSessionPart` (`0x6D.0x2C`) (prds#551):
+  - Live two-Switch MHGU testing showed hub creation, browsing, joining, and NAT traversal succeeding, with `0x6D.0x2C` as the only `Core::NotImplemented` method when departing on a quest (followed immediately by host-migration/re-sync calls and `2618-0502`).
+  - Applies all flagged `UpdateMatchmakeSessionParam` fields (owner/host-authorized) transactionally across `matchmaking.gatherings` and `matchmaking.matchmake_sessions`.
+- `titles/monster-hunter-generations-ultimate`: update `docs/provenance.md` and `example.env` with hardware-verified transport (`22121/tcp` TLS/WebSocket PRUDPLite, not UDP) and login/matchmaking observations.
+
 ## v1.25.7 - 2026-12-17
 
 - `nexhost`: fix MHGU `2306-0116` (`Core::BufferOverflow`) on `ValidateAndRequestTicketResult` (prds#551):

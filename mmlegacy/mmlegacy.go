@@ -1,8 +1,9 @@
-// Package mmlegacy implements the five matchmaking methods that the 3DS and Wii U lineage
+// Package mmlegacy implements the six matchmaking methods that the 3DS and Wii U lineage
 // titles call and that nex-protocols-common-go (v2.6.1) does not implement:
 //
 //	MatchMaking        0x15.0x16  FindByOwner
 //	MatchmakeExtension 0x6D.0x0C  UpdateMatchmakeSessionAttribute
+//	MatchmakeExtension 0x6D.0x2C  UpdateMatchmakeSessionPart
 //	MatchmakeExtension 0x6D.0x31  FindMatchmakeSessionBySingleGatheringID
 //	MatchmakeExtension 0x6D.0x34  BrowseMatchmakeSessionNoHolderNoResultRange
 //	MatchmakeExtension 0x6D.0x33  FindMatchmakeSessionByParticipant
@@ -28,12 +29,13 @@ import (
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	mme_database "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension/database"
 	match_making "github.com/PretendoNetwork/nex-protocols-go/v2/match-making"
+	match_making_constants "github.com/PretendoNetwork/nex-protocols-go/v2/match-making/constants"
 	match_making_types "github.com/PretendoNetwork/nex-protocols-go/v2/match-making/types"
 	matchmake_extension "github.com/PretendoNetwork/nex-protocols-go/v2/matchmake-extension"
 	pqextended "github.com/PretendoNetwork/pq-extended"
 )
 
-// Register attaches the five handlers to protocols the caller has already registered on its
+// Register attaches the six handlers to protocols the caller has already registered on its
 // secure endpoint, and to the caller's matchmaking manager.
 func Register(matchMaking *match_making.Protocol, matchmakeExtension *matchmake_extension.Protocol, manager *common_globals.MatchmakingManager) {
 	matchMaking.FindByOwner = findByOwner(manager)
@@ -41,6 +43,7 @@ func Register(matchMaking *match_making.Protocol, matchmakeExtension *matchmake_
 	matchmakeExtension.FindMatchmakeSessionBySingleGatheringID = findBySingleGatheringID(manager)
 	matchmakeExtension.BrowseMatchmakeSessionNoHolderNoResultRange = browseNoHolderNoResultRange(manager)
 	matchmakeExtension.UpdateMatchmakeSessionAttribute = updateSessionAttribute(manager)
+	matchmakeExtension.UpdateMatchmakeSessionPart = updateSessionPart(manager)
 }
 
 // sessionColumns is the column list every query below scans, in the order scanSession reads
@@ -329,5 +332,143 @@ func updateSessionAttribute(manager *common_globals.MatchmakingManager) func(err
 		}
 
 		return respond(endpoint, matchmake_extension.ProtocolID, matchmake_extension.MethodUpdateMatchmakeSessionAttribute, callID, nil), nil
+	}
+}
+
+// applySessionPart applies the flagged fields of param onto session in place.
+func applySessionPart(session *match_making_types.MatchmakeSession, param match_making_types.UpdateMatchmakeSessionParam) error {
+	flags := param.ModificationFlag
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagAttributes) {
+		if len(param.Attributes) > len(session.Attributes) {
+			return nex.NewError(nex.ResultCodes.Core.InvalidArgument, "more attributes than the session has slots")
+		}
+		for i, attrib := range param.Attributes {
+			session.Attributes[i] = attrib
+		}
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagOpenParticipation) {
+		session.OpenParticipation = param.OpenParticipation
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagApplicationBuffer) {
+		session.ApplicationBuffer = param.ApplicationBuffer.Copy().(types.Buffer)
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagProgressScore) {
+		session.ProgressScore = param.ProgressScore
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagMatchmakeParam) {
+		session.MatchmakeParam = param.MatchmakeParam.Copy().(match_making_types.MatchmakeParam)
+	} else if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagMatchmakeParamOverride) {
+		if session.MatchmakeParam.Params == nil {
+			session.MatchmakeParam.Params = make(types.Map[types.String, types.Variant])
+		}
+		for k, v := range param.MatchmakeParam.Params {
+			session.MatchmakeParam.Params[k] = v.Copy().(types.Variant)
+		}
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagStartedTime) {
+		session.StartedTime = param.StartedTime
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagUserPassword) {
+		session.UserPassword = param.UserPassword
+		session.UserPasswordEnabled = types.NewBool(len(param.UserPassword) > 0)
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagGameMode) {
+		session.GameMode = param.GameMode
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagDescription) {
+		session.Gathering.Description = param.Description
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagMinParticipants) {
+		session.Gathering.MinimumParticipants = param.MinParticipants
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagMaxParticipants) {
+		session.Gathering.MaximumParticipants = param.MaxParticipants
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagMatchmakeSystemType) {
+		session.MatchmakeSystemType = param.MatchmakeSystemType
+	}
+	if flags.HasFlag(match_making_constants.MatchmakeSessionModificationFlagCodeword) {
+		session.CodeWord = param.Codeword
+	}
+	return nil
+}
+
+// updateSessionPart is MatchmakeExtension 0x6D.0x2C: the owner or host updates the subset of
+// session fields selected by ModificationFlag (called by MHGU when departing on a quest).
+func updateSessionPart(manager *common_globals.MatchmakingManager) func(error, nex.PacketInterface, uint32, match_making_types.UpdateMatchmakeSessionParam) (*nex.RMCMessage, *nex.Error) {
+	return func(err error, packet nex.PacketInterface, callID uint32, param match_making_types.UpdateMatchmakeSessionParam) (*nex.RMCMessage, *nex.Error) {
+		if err != nil {
+			common_globals.Logger.Error(err.Error())
+			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
+		}
+		connection, endpoint := endpointOf(packet)
+
+		manager.Mutex.Lock()
+		defer manager.Mutex.Unlock()
+
+		session, _, nexError := mme_database.GetMatchmakeSessionByID(manager, endpoint, uint32(param.GID))
+		if nexError != nil {
+			return nil, nexError
+		}
+		if !session.Gathering.OwnerPID.Equals(connection.PID()) && !session.Gathering.HostPID.Equals(connection.PID()) {
+			return nil, nex.NewError(nex.ResultCodes.RendezVous.PermissionDenied, "not the session owner or host")
+		}
+		if applyErr := applySessionPart(&session, param); applyErr != nil {
+			if ne, ok := applyErr.(*nex.Error); ok {
+				return nil, ne
+			}
+			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, applyErr.Error())
+		}
+
+		attribs := make([]uint32, len(session.Attributes))
+		for i, v := range session.Attributes {
+			attribs[i] = uint32(v)
+		}
+		mmParam := nex.NewByteStreamOut(endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
+		session.MatchmakeParam.WriteTo(mmParam)
+
+		tx, txErr := manager.Database.Begin()
+		if txErr != nil {
+			return nil, nex.NewError(nex.ResultCodes.Core.Unknown, txErr.Error())
+		}
+		defer tx.Rollback()
+
+		if _, qerr := tx.Exec(`UPDATE matchmaking.gatherings
+			SET description=$1, min_participants=$2, max_participants=$3, started_time=$4
+			WHERE id=$5`,
+			session.Gathering.Description,
+			session.Gathering.MinimumParticipants,
+			session.Gathering.MaximumParticipants,
+			session.StartedTime.Standard(),
+			param.GID,
+		); qerr != nil {
+			return nil, queryError(qerr)
+		}
+
+		if _, qerr := tx.Exec(`UPDATE matchmaking.matchmake_sessions
+			SET attribs=$1, open_participation=$2, application_buffer=$3, progress_score=$4,
+				matchmake_param=$5, user_password=$6, user_password_enabled=$7, game_mode=$8,
+				matchmake_system_type=$9, codeword=$10
+			WHERE id=$11`,
+			pqextended.Array(attribs),
+			session.OpenParticipation,
+			[]byte(session.ApplicationBuffer),
+			session.ProgressScore,
+			mmParam.Bytes(),
+			session.UserPassword,
+			session.UserPasswordEnabled,
+			session.GameMode,
+			session.MatchmakeSystemType,
+			session.CodeWord,
+			param.GID,
+		); qerr != nil {
+			return nil, queryError(qerr)
+		}
+
+		if cerr := tx.Commit(); cerr != nil {
+			return nil, nex.NewError(nex.ResultCodes.Core.Unknown, cerr.Error())
+		}
+
+		return respond(endpoint, matchmake_extension.ProtocolID, matchmake_extension.MethodUpdateMatchmakeSessionPart, callID, nil), nil
 	}
 }
