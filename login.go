@@ -49,12 +49,13 @@ func (h *Host) validateAndRequestTicketWithParam(err error, packet nex.PacketInt
 		var fbUser string
 		var fbExtra types.DataHolder
 		var fbPlatformPID bool
+		var reqVer uint8
 		var tailHex string
-		if fbErr := parseSwitchTicketParam(endpoint, packet.RMCMessage().Parameters, &fbUser, &fbExtra, &fbPlatformPID, &tailHex); fbErr != nil {
+		if fbErr := parseSwitchTicketParam(endpoint, packet.RMCMessage().Parameters, &fbUser, &fbExtra, &fbPlatformPID, &reqVer, &tailHex); fbErr != nil {
 			log.Printf("[%s] login param parse failed: %v (fallback: %v)", h.Config.Title, err, fbErr)
 			return nil, nex.NewError(nex.ResultCodes.Core.InvalidArgument, err.Error())
 		}
-		log.Printf("[%s] login param parsed via fallback after strict error: %v (tail=%s)", h.Config.Title, err, tailHex)
+		log.Printf("[%s] login param parsed via fallback after strict error: %v (reqVer=%d tail=%s platformPID=%v)", h.Config.Title, err, reqVer, tailHex, fbPlatformPID)
 		username = fbUser
 		extraData = fbExtra
 		platformPIDRequested = fbPlatformPID
@@ -208,11 +209,14 @@ func authenticationToken(extraData types.DataHolder) (string, bool) {
 // parseSwitchTicketParam tolerantly extracts username, AuthenticationInfo token, and optional
 // PlatformTypeForPlatformPID from a raw ValidateAndRequestTicketParam body when strict struct
 // decoding disagrees with a Switch title's trailing fields or AuthenticationInfo layout.
-func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut *string, extraOut *types.DataHolder, platformPIDOut *bool, tailHexOut *string) error {
+func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut *string, extraOut *types.DataHolder, platformPIDOut *bool, reqVerOut *uint8, tailHexOut *string) error {
 	s := nex.NewByteStreamIn(raw, endpoint.LibraryVersions(), endpoint.ByteStreamSettings())
 	var hdr types.Structure
 	if err := hdr.ExtractHeaderFrom(s); err != nil {
 		return err
+	}
+	if reqVerOut != nil {
+		*reqVerOut = hdr.StructureVersion
 	}
 	if _, err := s.ReadUInt32LE(); err != nil { // PlatformType
 		return err
@@ -228,7 +232,8 @@ func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut
 	*usernameOut = string(user)
 	*extraOut = holder
 	// Optional trailing fields after ExtraData: IgnoreAPIVersionCheck (1B),
-	// APIVersionGeneral (4B), APIVersionCustom (4B), PlatformTypeForPlatformPID (4B).
+	// APIVersionGeneral (4B), APIVersionCustom (4B), and PlatformTypeForPlatformPID
+	// (4B uint32 in nex-protocols-go, or 1B uint8 in crossplay-lineage titles such as MHGU).
 	tail := s.ReadRemaining()
 	if tailHexOut != nil {
 		sample := tail
@@ -242,6 +247,8 @@ func parseSwitchTicketParam(endpoint *nex.PRUDPEndPoint, raw []byte, usernameOut
 		if pt, err := ts.ReadUInt32LE(); err == nil && pt != 0 {
 			*platformPIDOut = true
 		}
+	} else if len(tail) >= 1+4+4+1 && tail[9] != 0 {
+		*platformPIDOut = true
 	}
 	return nil
 }

@@ -402,8 +402,8 @@ func TestMHGUAuthSwitchU32TokenTypeAndFallback(t *testing.T) {
 		{name: "u32_token_type_no_platform_pid", platformForPID: 0, extraTrailing: nil, wantPlatformID: 0},
 		{name: "u32_token_type_with_platform_pid", platformForPID: 3, extraTrailing: nil, wantPlatformID: 1800000123},
 		{name: "extra_trailing_bytes_after_platform_pid", platformForPID: 3, extraTrailing: []byte{0xDE, 0xAD}, wantPlatformID: 1800000123},
-		{name: "short_trailing_byte_triggers_fallback_response", platformForPID: 0, extraTrailing: []byte{0x01}, wantPlatformID: 0},
-		{name: "two_trailing_bytes_trigger_fallback_response", platformForPID: 0, extraTrailing: []byte{0x01, 0x02}, wantPlatformID: 0},
+		{name: "u8_platform_type_switch_triggers_fallback_with_platform_pid", platformForPID: 0, extraTrailing: []byte{0x03}, wantPlatformID: 1800000123},
+		{name: "u8_platform_type_zero_triggers_fallback_without_platform_pid", platformForPID: 0, extraTrailing: []byte{0x00}, wantPlatformID: 0},
 	}
 
 	for _, tc := range cases {

@@ -6,6 +6,11 @@ of truth; this file is the readable summary.
 Note: the early history below is the upstream project (Pretendo nex-go and title servers);
 OpenPak work starts at the port/fork commit.
 
+## v1.25.7 - 2026-12-17
+
+- `nexhost`: fix MHGU `2306-0116` (`Core::BufferOverflow`) on `ValidateAndRequestTicketResult` (prds#551):
+  - `login.go`: MHGU sends `PlatformTypeForPlatformPID` as a 1-byte `uint8` (`0x03`, Switch) after `APIVersionCustom` (`tail=00020000000300000003`), rather than a 4-byte `uint32`. Recognise the 1-byte non-zero `PlatformTypeForPlatformPID` in `parseSwitchTicketParam` so `ValidateAndRequestTicketResult.PlatformPID` is populated (otherwise MHGU overruns the 6-field response buffer with `2306-0116`).
+
 ## v1.25.6 - 2026-12-16
 
 - `nexhost` / `nex-go-patched`: fix silent `2306-0112` (`Core::Timeout`) on Switch `0x0A.0x06` / `0x0A.0x02` fallback logins and add `NEX_SECURE_TRANSPORT=dual` (prds#551):
