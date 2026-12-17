@@ -16,7 +16,7 @@ require (
 	github.com/lib/pq v1.12.3
 	github.com/minio/minio-go/v7 v7.0.90
 	github.com/openpak/account-api v0.1.1
-	github.com/openpak/rewards-emit v0.3.0
+	github.com/openpak/rewards-emit v0.5.0
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
 )
