@@ -27,7 +27,10 @@ import (
 
 	"github.com/lib/pq"
 	"github.com/minio/minio-go/v7"
+
+	nexhost "github.com/openpak/nex"
 	"github.com/openpak/nex/internal/coredatastore"
+	"github.com/openpak/nex/internal/coreid"
 	"github.com/openpak/nex/titles/mario-kart-7/globals"
 )
 
@@ -42,6 +45,7 @@ const (
 type apiObject struct {
 	ID        uint64    `json:"id"`
 	Owner     string    `json:"owner"`
+	OwnerName string    `json:"owner_name,omitempty"`
 	Name      string    `json:"name"`
 	Size      int64     `json:"size"`
 	DataType  int       `json:"data_type"`
@@ -117,13 +121,19 @@ type apiStore interface {
 type apiBodies func(ctx context.Context, id uint64) (io.ReadCloser, error)
 
 type apiServer struct {
-	store  apiStore
-	bodies apiBodies
-	mux    *http.ServeMux
+	store       apiStore
+	bodies      apiBodies
+	names       NameResolver
+	nameTimeout time.Duration // optional override for display-name batch timeout (defaults to 1.5s)
+	mux         *http.ServeMux
 }
 
 func newAPI(store apiStore, bodies apiBodies) http.Handler {
-	a := &apiServer{store: store, bodies: bodies, mux: http.NewServeMux()}
+	return newAPIWithNames(store, bodies, nil)
+}
+
+func newAPIWithNames(store apiStore, bodies apiBodies, names NameResolver) *apiServer {
+	a := &apiServer{store: store, bodies: bodies, names: names, mux: http.NewServeMux()}
 	a.mux.HandleFunc("GET /api/v1/objects/{id}", a.object)
 	a.mux.HandleFunc("GET /api/v1/objects/{id}/body", a.body)
 	a.mux.HandleFunc("GET /api/v1/courses", a.courses)
@@ -239,7 +249,9 @@ func (a *apiServer) object(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, o)
+	objs := []apiObject{o}
+	a.fillObjectOwnerNames(r.Context(), objs)
+	writeJSON(w, http.StatusOK, objs[0])
 }
 
 // body streams an object's bytes from S3. Only objects the store lists (completed, not deleted,
@@ -314,6 +326,7 @@ func (a *apiServer) ghosts(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
+	a.fillObjectOwnerNames(r.Context(), items)
 	writeJSON(w, http.StatusOK, page(items, total, offset, limit))
 }
 
@@ -345,7 +358,8 @@ func formatTime(ms int64) string {
 // --- Postgres ---
 
 type pgAPI struct {
-	db *sql.DB
+	db    *sql.DB
+	names NameResolver
 }
 
 const apiObjectColumnsBase = `o.data_id, o.owner_pid, o.name, o.size, o.data_type, o.persistence_slot, o.tags,
@@ -522,26 +536,33 @@ func (p *pgAPI) Courses(ctx context.Context) ([]apiCourse, error) {
 	return out, rows.Err()
 }
 
-// startAPI serves the read API on MK7_API_ADDR (unset = off). Object bodies come from the same
-// S3 bucket as the DataStore when it is configured.
-// StartAPI serves the read API on MK7_API_ADDR (unset = off).
-func StartAPI(db *sql.DB) {
+// StartAPI serves the read API on MK7_API_ADDR (unset = off). Object bodies come from title-storage
+// when NEX_CORE_STORAGE names datastore, otherwise from the same S3 bucket as the DataStore when configured.
+func StartAPI(db *sql.DB, cfg nexhost.Config) {
 	addr := os.Getenv("MK7_API_ADDR")
 	if addr == "" {
 		return
 	}
+	var ids coreid.Resolver
+	if ds := globals.CoreDataStore; ds != nil && ds.IDs != nil {
+		ids = ds.IDs
+	}
+	var names NameResolver
+	if nc := nexhost.NewCoreNames(cfg, "3ds", ids); nc != nil {
+		names = nc
+	}
 	var bodies apiBodies
-	pg := &pgAPI{db: db}
+	pg := &pgAPI{db: db, names: names}
 	var store apiStore = pg
 	if ds := globals.CoreDataStore; ds != nil {
-		store = coreGhostAPI{pgAPI: pg, ds: ds}
+		store = coreGhostAPI{pgAPI: pg, ds: ds, names: names}
 		bodies = ds.PublicBody
 	} else if client, bucket, err := s3Client(); err == nil && client != nil {
 		bodies = func(ctx context.Context, id uint64) (io.ReadCloser, error) {
 			return client.GetObject(ctx, bucket, fmt.Sprintf("mk7/objects/%d.bin", id), minio.GetObjectOptions{})
 		}
 	}
-	srv := &http.Server{Addr: addr, Handler: newAPI(store, bodies), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: addr, Handler: newAPIWithNames(store, bodies, names), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		log.Printf("[mario-kart-7] read API on %s", addr)
 		if err := srv.ListenAndServe(); err != nil {

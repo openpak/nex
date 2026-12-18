@@ -45,7 +45,7 @@ func Run(cfg nexhost.Config) error {
 		}
 		globals.CoreDataStore = s
 	}
-	run()
+	run(cfg)
 	return nil
 }
 

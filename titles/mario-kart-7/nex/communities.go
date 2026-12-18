@@ -14,6 +14,7 @@ type community struct {
 	ID           uint32     `json:"id"`
 	Name         string     `json:"name"`
 	Owner        string     `json:"owner"`
+	OwnerName    string     `json:"owner_name,omitempty"`
 	Participants int        `json:"participants"`
 	Created      *time.Time `json:"created,omitempty"`
 }
@@ -50,9 +51,11 @@ func (a *apiServer) communities(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, errAPINotFound)
 			return
 		}
+		a.fillCommunityOwnerNames(r.Context(), list[:1])
 		writeJSON(w, http.StatusOK, list[0])
 		return
 	}
+	a.fillCommunityOwnerNames(r.Context(), list)
 	writeJSON(w, http.StatusOK, page(list, total, offset, limit))
 }
 

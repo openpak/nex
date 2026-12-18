@@ -17,6 +17,7 @@ type coreGhostAPI struct {
 		PublicList(context.Context, coredatastore.Query) ([]coredatastore.Item, int, error)
 		GhostCounts(context.Context) (map[int]int, error)
 	}
+	names NameResolver
 }
 
 func (c coreGhostAPI) Courses(ctx context.Context) ([]apiCourse, error) {
