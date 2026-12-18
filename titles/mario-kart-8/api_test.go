@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,8 +13,16 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
+
+	"github.com/openpak/nex/internal/coredatastore"
+	"github.com/openpak/nex/internal/coreranking"
+	lbpb "github.com/openpak/nex/internal/leaderboardspb"
+	tspb "github.com/openpak/nex/internal/titlestoragepb"
 )
 
 type fakeStore struct {
@@ -266,8 +275,8 @@ func TestPostgresAPI(t *testing.T) {
 	if err != nil || total != 1 || hl[0].Name != "hl" {
 		t.Fatalf("highlights should be the one public finished unreferring non-slot object: %d %+v %v", total, hl, err)
 	}
-	if hl[0].Thumbnail == nil || hl[0].Slot != nil {
-		t.Fatalf("highlight lost its thumbnail or grew a slot: %+v", hl[0])
+	if hl[0].Thumbnail == nil || hl[0].Slot != nil || hl[0].Course != nil {
+		t.Fatalf("highlight lost its thumbnail, grew a slot, or got a course: %+v", hl[0])
 	}
 	if hl[0].YouTubeID != "" {
 		t.Fatalf("no video table yet, got %q", hl[0].YouTubeID)
@@ -284,7 +293,7 @@ func TestPostgresAPI(t *testing.T) {
 		t.Fatalf("private object must be hidden: %v", err)
 	}
 	gh, total, err := p.Ghosts(ctx, 4, "", 10, 0)
-	if err != nil || total != 1 || gh[0].Name != "gh" || gh[0].Slot == nil || *gh[0].Slot != 2 {
+	if err != nil || total != 1 || gh[0].Name != "gh" || gh[0].Slot == nil || *gh[0].Slot != 2 || gh[0].Course == nil || *gh[0].Course != 4 {
 		t.Fatalf("ghosts: %+v %d %v", gh, total, err)
 	}
 	rk, total, err := p.Rankings(ctx, 4, 10, 0)
@@ -310,7 +319,7 @@ func TestPostgresAPI(t *testing.T) {
 		t.Fatalf("tournaments: %+v %v", tl, err)
 	}
 	tt, err := p.Tournament(ctx, tl[0].ID, 0, 10)
-	if err != nil || len(tt.Scores) != 2 || tt.Scores[0].Score != 30 || tt.Scores[0].Rank != 1 {
+	if err != nil || len(tt.Scores) != 2 || tt.Scores[0].Score != 30 || tt.Scores[0].Rank != 1 || tt.CurrentSeason != 1 {
 		t.Fatalf("tournament: %+v %v", tt, err)
 	}
 	if _, err := p.Tournament(ctx, 1, 0, 10); !errors.Is(err, errAPINotFound) {
@@ -370,5 +379,343 @@ func TestTournamentOfficialAPIAndAdminEndpoints(t *testing.T) {
 	}
 	if rec := reqJSON(http.MethodDelete, "/internal/v1/tournaments/20099", "mk8-secret", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"deleted":true`) {
 		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// --- Fake SQL driver & gRPC stubs for pgAPI / coreAPI unit tests ---
+
+type stubQueryResult struct {
+	cols    []string
+	rows    [][]driver.Value
+	errAt   int // if >= 0, Next returns iterErr when idx == errAt
+	iterErr error
+	onClose func()
+}
+
+type stubRows struct {
+	cols    []string
+	rows    [][]driver.Value
+	idx     int
+	errAt   int
+	iterErr error
+	onClose func()
+	closed  bool
+}
+
+func (r *stubRows) Columns() []string { return r.cols }
+func (r *stubRows) Close() error {
+	if !r.closed {
+		r.closed = true
+		if r.onClose != nil {
+			r.onClose()
+		}
+	}
+	return nil
+}
+func (r *stubRows) Next(dest []driver.Value) error {
+	if r.iterErr != nil && r.idx == r.errAt {
+		return r.iterErr
+	}
+	if r.idx >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.idx])
+	r.idx++
+	return nil
+}
+
+type stubSQLHandler func(query string, args []driver.NamedValue) (stubQueryResult, error)
+
+type stubConnector struct{ fn stubSQLHandler }
+
+func (c stubConnector) Connect(context.Context) (driver.Conn, error) { return stubConn{fn: c.fn}, nil }
+func (c stubConnector) Driver() driver.Driver                        { return nil }
+
+type stubConn struct{ fn stubSQLHandler }
+
+func (c stubConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("unused") }
+func (c stubConn) Close() error                        { return nil }
+func (c stubConn) Begin() (driver.Tx, error)           { return nil, errors.New("unused") }
+func (c stubConn) QueryContext(_ context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	res, err := c.fn(query, args)
+	if err != nil {
+		return nil, err
+	}
+	if res.iterErr == nil {
+		res.errAt = -1
+	}
+	return &stubRows{
+		cols:    res.cols,
+		rows:    res.rows,
+		errAt:   res.errAt,
+		iterErr: res.iterErr,
+		onClose: res.onClose,
+	}, nil
+}
+
+func openStubDB(t *testing.T, fn stubSQLHandler) *sql.DB {
+	t.Helper()
+	db := sql.OpenDB(stubConnector{fn: fn})
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+var tournamentRowCols = []string{
+	"id", "owner_pid", "name", "description", "community_code", "attributes", "metadata",
+	"start_daytime", "end_daytime", "start_time", "end_time", "start_datetime", "end_datetime",
+	"official", "total_participants", "season_id", "created",
+}
+
+func TestTournamentsFilteredClosesRowsBeforeTeamScores(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	outerOpen := false
+	teamQueriesWhileOpen := 0
+
+	db := openStubDB(t, func(q string, args []driver.NamedValue) (stubQueryResult, error) {
+		switch {
+		case strings.HasPrefix(q, "SELECT count(*) FROM mk8.tournaments"):
+			return stubQueryResult{cols: []string{"count"}, rows: [][]driver.Value{{int64(2)}}}, nil
+		case strings.Contains(q, "FROM mk8.tournaments"):
+			mu.Lock()
+			outerOpen = true
+			mu.Unlock()
+			return stubQueryResult{
+				cols: tournamentRowCols,
+				rows: [][]driver.Value{
+					{int64(20001), "1", "Cup A", "", "111122223333", []byte("{0,0,0,0,2}"), []byte{}, int64(0), int64(0), int64(0), int64(0), "0", "0", true, int64(10), int64(2), now},
+					{int64(20002), "1", "Cup B", "", "444455556666", []byte("{0,0,0,0,2}"), []byte{}, int64(0), int64(0), int64(0), int64(0), "0", "0", false, int64(5), int64(1), now},
+				},
+				onClose: func() {
+					mu.Lock()
+					outerOpen = false
+					mu.Unlock()
+				},
+			}, nil
+		case strings.Contains(q, "GROUP BY team_id"):
+			mu.Lock()
+			if outerOpen {
+				teamQueriesWhileOpen++
+			}
+			mu.Unlock()
+			return stubQueryResult{
+				cols: []string{"team_id", "sum", "count"},
+				rows: [][]driver.Value{{int64(0), int64(15), int64(2)}, {int64(1), int64(20), int64(1)}},
+			}, nil
+		default:
+			t.Fatalf("unexpected query: %s", q)
+			return stubQueryResult{}, nil
+		}
+	})
+	// Single-connection pool would deadlock if loadTeamScores ran inside rows.Next().
+	db.SetMaxOpenConns(1)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	p := &pgAPI{db: db}
+	got, total, err := p.Tournaments(ctx, 20, 0)
+	if err != nil {
+		t.Fatalf("Tournaments error: %v", err)
+	}
+	if total != 2 || len(got) != 2 {
+		t.Fatalf("got %d (total %d), want 2", len(got), total)
+	}
+	if teamQueriesWhileOpen != 0 {
+		t.Fatalf("loadTeamScores ran %d times while outer rows were open", teamQueriesWhileOpen)
+	}
+	for _, item := range got {
+		if len(item.TeamScores) != 4 || item.TeamScores[0] != 13 || item.TeamScores[1] != 19 || item.TeamScores[2] != 2 || item.TeamScores[3] != 1 {
+			t.Fatalf("unexpected team scores on %d: %v", item.ID, item.TeamScores)
+		}
+	}
+
+	// Iteration error must abort before calling loadTeamScores.
+	boom := errors.New("stream broken")
+	teamCalled := false
+	errDB := openStubDB(t, func(q string, _ []driver.NamedValue) (stubQueryResult, error) {
+		switch {
+		case strings.HasPrefix(q, "SELECT count(*) FROM mk8.tournaments"):
+			return stubQueryResult{cols: []string{"count"}, rows: [][]driver.Value{{int64(1)}}}, nil
+		case strings.Contains(q, "FROM mk8.tournaments"):
+			return stubQueryResult{cols: tournamentRowCols, errAt: 0, iterErr: boom}, nil
+		case strings.Contains(q, "GROUP BY team_id"):
+			teamCalled = true
+			return stubQueryResult{}, nil
+		default:
+			return stubQueryResult{}, nil
+		}
+	})
+	if _, _, err := (&pgAPI{db: errDB}).Tournaments(ctx, 20, 0); !errors.Is(err, boom) {
+		t.Fatalf("want boom, got %v", err)
+	}
+	if teamCalled {
+		t.Fatal("loadTeamScores should not run after rows iteration error")
+	}
+}
+
+func TestTournamentSeasonAndCurrentSeason(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	var seasonCountCalls int
+	var lastSeasonArg int64
+
+	db := openStubDB(t, func(q string, args []driver.NamedValue) (stubQueryResult, error) {
+		switch {
+		case strings.Contains(q, "FROM mk8.tournaments WHERE id = $1"):
+			return stubQueryResult{
+				cols: tournamentRowCols,
+				rows: [][]driver.Value{
+					{int64(20001), "1", "Cup", "", "111122223333", []byte("{0,0,0,0,1}"), []byte{}, int64(0), int64(0), int64(0), int64(0), "0", "0", true, int64(42), int64(3), now},
+				},
+			}, nil
+		case strings.HasPrefix(q, "SELECT count(*) FROM mk8.tournament_scores"):
+			seasonCountCalls++
+			lastSeasonArg = args[1].Value.(int64)
+			return stubQueryResult{cols: []string{"count"}, rows: [][]driver.Value{{int64(7)}}}, nil
+		case strings.Contains(q, "FROM mk8.tournament_scores"):
+			return stubQueryResult{cols: []string{"pid", "score", "team_id", "last_update"}}, nil
+		default:
+			t.Fatalf("unexpected query: %s", q)
+			return stubQueryResult{}, nil
+		}
+	})
+	p := &pgAPI{db: db}
+	ctx := context.Background()
+
+	// Omitted season: keeps lifetime total_participants and preserves CurrentSeason.
+	cur, err := p.Tournament(ctx, 20001, 0, 10)
+	if err != nil {
+		t.Fatalf("default season: %v", err)
+	}
+	if cur.Season != 3 || cur.CurrentSeason != 3 || cur.Participants != 42 || seasonCountCalls != 0 {
+		t.Fatalf("default season got season=%d current=%d participants=%d countCalls=%d", cur.Season, cur.CurrentSeason, cur.Participants, seasonCountCalls)
+	}
+
+	// Explicit season: preserves CurrentSeason=3, overwrites Season=1, scopes Participants=7.
+	past, err := p.Tournament(ctx, 20001, 1, 10)
+	if err != nil {
+		t.Fatalf("explicit season: %v", err)
+	}
+	if past.Season != 1 || past.CurrentSeason != 3 || past.Participants != 7 || seasonCountCalls != 1 || lastSeasonArg != 1 {
+		t.Fatalf("explicit season got season=%d current=%d participants=%d countCalls=%d arg=%d", past.Season, past.CurrentSeason, past.Participants, seasonCountCalls, lastSeasonArg)
+	}
+	b, _ := json.Marshal(past)
+	if !strings.Contains(string(b), `"current_season":3`) || !strings.Contains(string(b), `"season":1`) {
+		t.Fatalf("unexpected json: %s", b)
+	}
+}
+
+type stubLBClient struct {
+	lbpb.LeaderboardsClient
+	boards []*lbpb.Board
+	totals map[string]int64
+}
+
+func (s stubLBClient) ListBoards(context.Context, *lbpb.ListBoardsRequest, ...grpc.CallOption) (*lbpb.ListBoardsResponse, error) {
+	return &lbpb.ListBoardsResponse{Boards: s.boards}, nil
+}
+func (s stubLBClient) Total(_ context.Context, r *lbpb.TotalRequest, _ ...grpc.CallOption) (*lbpb.TotalResponse, error) {
+	return &lbpb.TotalResponse{Total: s.totals[r.GetRef().GetBoard()]}, nil
+}
+
+type stubTSClient struct {
+	tspb.TitleStorageClient
+}
+
+func (stubTSClient) ListObjects(context.Context, *tspb.ListObjectsRequest, ...grpc.CallOption) (*tspb.ListObjectsResponse, error) {
+	return &tspb.ListObjectsResponse{}, nil
+}
+
+func TestCoreAPICoursesSkipsZeroedLocalRows(t *testing.T) {
+	db := openStubDB(t, func(q string, _ []driver.NamedValue) (stubQueryResult, error) {
+		return stubQueryResult{
+			cols: []string{"c", "ranked", "ghosts"},
+			rows: [][]driver.Value{
+				{int64(1), int64(5), int64(0)},
+				{int64(2), int64(3), int64(2)},
+			},
+		}, nil
+	})
+	core := &coreranking.Store{
+		Cfg: coreranking.Config{Title: "mario-kart-8", Network: "wiiu"},
+		LB: stubLBClient{
+			boards: []*lbpb.Board{{Id: "3"}},
+			totals: map[string]int64{"3": 4},
+		},
+	}
+	c := coreAPI{pgAPI: &pgAPI{db: db}, core: core}
+	got, err := c.Courses(context.Background())
+	if err != nil {
+		t.Fatalf("Courses: %v", err)
+	}
+	want := []apiCourse{{Course: 2, Ranked: 0, Ghosts: 2}, {Course: 3, Ranked: 4, Ghosts: 0}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+
+	// With both core and ds set and empty, zeroed local rows must not leak.
+	cBoth := coreAPI{
+		pgAPI: &pgAPI{db: db},
+		core:  &coreranking.Store{Cfg: coreranking.Config{Title: "mario-kart-8", Network: "wiiu"}, LB: stubLBClient{}},
+		ds:    &coredatastore.Store{Cfg: coredatastore.Config{Title: "mario-kart-8", Network: "wiiu"}, TS: stubTSClient{}},
+	}
+	gotBoth, err := cBoth.Courses(context.Background())
+	if err != nil || len(gotBoth) != 0 {
+		t.Fatalf("expected empty courses, got %+v err=%v", gotBoth, err)
+	}
+}
+
+func TestCoreAPIObjectCourse(t *testing.T) {
+	db := openStubDB(t, func(string, []driver.NamedValue) (stubQueryResult, error) {
+		return stubQueryResult{cols: []string{"have"}, rows: [][]driver.Value{{false}}}, nil
+	})
+	c := coreAPI{
+		pgAPI: &pgAPI{db: db},
+		ds:    &coredatastore.Store{Cfg: coredatastore.Config{Title: "mario-kart-8", Network: "wiiu"}, TS: stubTSClient{}},
+	}
+	slot := uint16(2)
+	items, err := c.apiObjects(context.Background(), []coredatastore.Item{
+		{ID: 1, OwnerPID: 7, DataType: 12, Slot: &slot},
+		{ID: 2, OwnerPID: 7, DataType: 12, Slot: nil},
+	})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("apiObjects: %+v err=%v", items, err)
+	}
+	if items[0].Course == nil || *items[0].Course != 12 {
+		t.Fatalf("ghost missing course: %+v", items[0])
+	}
+	if items[1].Course != nil {
+		t.Fatalf("highlight should not have course: %+v", items[1])
+	}
+}
+
+func TestPGAPIObjectCourse(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	db := openStubDB(t, func(q string, _ []driver.NamedValue) (stubQueryResult, error) {
+		switch {
+		case strings.HasPrefix(q, "SELECT count(*)"):
+			return stubQueryResult{cols: []string{"count"}, rows: [][]driver.Value{{int64(2)}}}, nil
+		case strings.Contains(q, "to_regclass"):
+			return stubQueryResult{cols: []string{"have"}, rows: [][]driver.Value{{false}}}, nil
+		default:
+			cols := []string{"data_id", "owner_pid", "name", "size", "data_type", "slot", "tags", "meta_len", "meta", "refer", "created", "updated", "thumb", "rtotal", "rcount", "yt"}
+			return stubQueryResult{
+				cols: cols,
+				rows: [][]driver.Value{
+					{int64(1), "7", "gh", int64(10), int64(8), int64(1), []byte("{}"), int64(0), []byte{}, int64(0), now, now, nil, nil, nil, nil},
+					{int64(2), "7", "hl", int64(10), int64(8), nil, []byte("{}"), int64(0), []byte{}, int64(0), now, now, nil, nil, nil, nil},
+					{int64(3), "7", "hl2", int64(10), int64(8), int64(noPersistenceSlot), []byte("{}"), int64(0), []byte{}, int64(0), now, now, nil, nil, nil, nil},
+				},
+			}, nil
+		}
+	})
+	items, _, err := (&pgAPI{db: db}).Ghosts(context.Background(), 8, "", 10, 0)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("Ghosts: %+v err=%v", items, err)
+	}
+	if items[0].Course == nil || *items[0].Course != 8 {
+		t.Fatalf("ghost missing course: %+v", items[0])
+	}
+	if items[1].Course != nil || items[2].Course != nil {
+		t.Fatalf("non-ghost should not have course: %+v %+v", items[1], items[2])
 	}
 }

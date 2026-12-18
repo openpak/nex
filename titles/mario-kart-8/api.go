@@ -64,9 +64,11 @@ type apiObject struct {
 	Rating    *apiRated `json:"rating,omitempty"`
 	// YouTubeID is the video a highlight was uploaded to; filled in by the upload feature,
 	// empty (and omitted) until then. The site embeds it only when present.
-	YouTubeID string    `json:"youtube_id,omitempty"`
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
+	YouTubeID string `json:"youtube_id,omitempty"`
+	// Course is set for ghosts (objects with a persistence slot) from data_type.
+	Course  *int      `json:"course,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
 }
 
 type apiRated struct {
@@ -99,30 +101,31 @@ type apiCourse struct {
 }
 
 type apiTournament struct {
-	ID           uint32     `json:"id"`
-	Owner        string     `json:"owner"`
-	Name         string     `json:"name"`
-	Description  string     `json:"description"`
-	Code         string     `json:"community_code"`
-	Official     bool       `json:"official,omitempty"`
-	RepeatType   uint32     `json:"repeat_type,omitempty"`
-	GamesetNum   uint32     `json:"gameset_num,omitempty"`
-	IconType     uint8      `json:"icon_type,omitempty"`
-	BattleTime   uint32     `json:"battle_time,omitempty"`
-	RedTeam      string     `json:"red_team,omitempty"`
-	BlueTeam     string     `json:"blue_team,omitempty"`
-	StartDaytime uint32     `json:"start_daytime,omitempty"`
-	StartTime    uint32     `json:"start_time,omitempty"`
-	EndDaytime   uint32     `json:"end_daytime,omitempty"`
-	EndTime      uint32     `json:"end_time,omitempty"`
-	Attributes   []int64    `json:"attributes"`
-	TeamScores   []int64    `json:"team_scores,omitempty"`
-	Start        *time.Time `json:"start,omitempty"`
-	End          *time.Time `json:"end,omitempty"`
-	Participants int64      `json:"participants"`
-	Season       int64      `json:"season"`
-	Created      time.Time  `json:"created"`
-	Scores       []apiScore `json:"scores,omitempty"`
+	ID            uint32     `json:"id"`
+	Owner         string     `json:"owner"`
+	Name          string     `json:"name"`
+	Description   string     `json:"description"`
+	Code          string     `json:"community_code"`
+	Official      bool       `json:"official,omitempty"`
+	RepeatType    uint32     `json:"repeat_type,omitempty"`
+	GamesetNum    uint32     `json:"gameset_num,omitempty"`
+	IconType      uint8      `json:"icon_type,omitempty"`
+	BattleTime    uint32     `json:"battle_time,omitempty"`
+	RedTeam       string     `json:"red_team,omitempty"`
+	BlueTeam      string     `json:"blue_team,omitempty"`
+	StartDaytime  uint32     `json:"start_daytime,omitempty"`
+	StartTime     uint32     `json:"start_time,omitempty"`
+	EndDaytime    uint32     `json:"end_daytime,omitempty"`
+	EndTime       uint32     `json:"end_time,omitempty"`
+	Attributes    []int64    `json:"attributes"`
+	TeamScores    []int64    `json:"team_scores,omitempty"`
+	Start         *time.Time `json:"start,omitempty"`
+	End           *time.Time `json:"end,omitempty"`
+	Participants  int64      `json:"participants"`
+	Season        int64      `json:"season"`
+	CurrentSeason int64      `json:"current_season,omitempty"`
+	Created       time.Time  `json:"created"`
+	Scores        []apiScore `json:"scores,omitempty"`
 }
 
 type officialTournamentsStore interface {
@@ -544,6 +547,8 @@ func scanAPIObject(row interface{ Scan(...any) error }) (apiObject, error) {
 	if slot.Valid && slot.Int64 != noPersistenceSlot {
 		s := int(slot.Int64)
 		o.Slot = &s
+		c := o.DataType
+		o.Course = &c
 	}
 	if thumb.Valid {
 		t := uint64(thumb.Int64)
@@ -781,10 +786,16 @@ func (p *pgAPI) tournamentsFiltered(ctx context.Context, officialOnly bool, limi
 		if err != nil {
 			return nil, 0, err
 		}
-		p.loadTeamScores(ctx, &t, t.Season)
 		out = append(out, t)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	rows.Close()
+	for i := range out {
+		p.loadTeamScores(ctx, &out[i], out[i].Season)
+	}
+	return out, total, nil
 }
 
 func (p *pgAPI) Tournaments(ctx context.Context, limit, offset int) ([]apiTournament, int, error) {
@@ -803,8 +814,15 @@ func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit i
 	if err != nil {
 		return t, err
 	}
+	t.CurrentSeason = t.Season
 	if season == 0 {
 		season = t.Season
+	} else {
+		var n int64
+		if err := p.db.QueryRowContext(ctx, `SELECT count(*) FROM mk8.tournament_scores WHERE tournament_id = $1 AND season_id = $2`, int64(id), season).Scan(&n); err != nil {
+			return t, err
+		}
+		t.Participants = n
 	}
 	p.loadTeamScores(ctx, &t, season)
 	rows, err := p.db.QueryContext(ctx, `SELECT pid, score, team_id, last_update FROM mk8.tournament_scores

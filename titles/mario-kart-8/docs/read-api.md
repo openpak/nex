@@ -10,11 +10,11 @@ Configuration: `MK8_API_ADDR` (listen address; unset = off), `MK8_MKTV_DATA_TYPE
 | `GET /api/v1/objects/{id}` | one highlight or ghost |
 | `GET /api/v1/objects/{id}/body` | the object's bytes from S3; PNG/JPEG are served as images, everything else as an attachment |
 | `GET /api/v1/courses` | `[{course, ranked, ghosts}]` |
-| `GET /api/v1/courses/{n}/ghosts?owner=` | ghosts for a course |
+| `GET /api/v1/courses/{n}/ghosts?owner=` | ghosts for a course (includes `course` = `data_type` on objects with a persistence slot) |
 | `GET /api/v1/courses/{n}/rankings` | time-trial ranking, `{rank, player, time_ms, time, updated}` |
 | `GET /api/v1/players/{pid}/rankings` | one player's `{course, rank, of, time}` per course |
 | `GET /api/v1/tournaments` | tournaments, newest first |
-| `GET /api/v1/tournaments/{id}?season=` | one tournament with the top 100 of a season (current by default) |
+| `GET /api/v1/tournaments/{id}?season=` | one tournament with the top 100 of a season (current by default); `current_season` preserves the active season and `participants` counts the requested season when `?season=` is given |
 
 ## What is a fact and what is inferred
 

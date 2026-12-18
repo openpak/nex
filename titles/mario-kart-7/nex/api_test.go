@@ -3,6 +3,7 @@ package nex
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/lib/pq"
 
@@ -20,6 +22,7 @@ import (
 type fakeStore struct {
 	err                   error
 	course, limit, offset int
+	communitiesCalled     bool
 }
 
 func (f *fakeStore) Object(_ context.Context, id uint64) (apiObject, error) {
@@ -269,14 +272,25 @@ func TestPostgres(t *testing.T) {
 }
 
 func (f *fakeStore) Communities(_ context.Context, id uint64, limit, offset int) ([]community, int, error) {
+	f.communitiesCalled = true
 	if id > 1 {
 		return nil, 0, f.err
 	}
 	return []community{{ID: 1, Name: "Public"}}, 1, f.err
 }
 func TestCommunityRoutes(t *testing.T) {
-	h := newAPI(&fakeStore{}, nil)
-	for suffix, code := range map[string]int{"": 200, "/1": 200, "/0": 404, "/2": 404, "/invalid": 400, "?offset=-1": 400} {
+	f := &fakeStore{}
+	h := newAPI(f, nil)
+	for _, q := range []string{"?official=true", "?official=TRUE", "?official=true&limit=5&offset=10"} {
+		w := get(t, h, "/api/v1/tournaments"+q)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"total":0`) || !strings.Contains(w.Body.String(), `"items":[]`) {
+			t.Fatalf("%s: code=%d body=%s", q, w.Code, w.Body.String())
+		}
+		if f.communitiesCalled {
+			t.Fatalf("%s: should not query store", q)
+		}
+	}
+	for suffix, code := range map[string]int{"": 200, "?official=false": 200, "/1": 200, "/0": 404, "/2": 404, "/invalid": 400, "?offset=-1": 400} {
 		w := get(t, h, "/api/v1/tournaments"+suffix)
 		if w.Code != code || (code == 200 && !strings.Contains(w.Body.String(), "Public")) {
 			t.Fatal(suffix, w.Code, w.Body.String())
@@ -298,6 +312,7 @@ func TestCommunityVisibility(t *testing.T) {
 	// Roll back the isolated test schema when this connection closes.
 	_, err = db.Exec(`BEGIN; CREATE SCHEMA matchmaking;
  CREATE TABLE matchmaking.gatherings AS SELECT id, 42 AS owner_pid,'Public' AS description, ARRAY[1,2] AS participants,
+ now()::timestamp AS started_time,
  id!=5 AS registered,'PersistentGathering' AS type,
  CASE id WHEN 2 THEN 98 WHEN 3 THEN 96 WHEN 6 THEN 97 WHEN 7 THEN 97 ELSE 8 END AS participation_policy FROM generate_series(1,7) id;
  CREATE TABLE matchmaking.persistent_gatherings AS SELECT id,CASE WHEN id=4 THEN 'secret' ELSE '' END AS password,
@@ -315,5 +330,74 @@ func TestCommunityVisibility(t *testing.T) {
 		if get(t, h, "/api/v1/tournaments/"+id).Code != 404 {
 			t.Fatal(id)
 		}
+	}
+}
+
+type mk7StubRows struct {
+	cols []string
+	rows [][]driver.Value
+	idx  int
+}
+
+func (r *mk7StubRows) Columns() []string { return r.cols }
+func (r *mk7StubRows) Close() error      { return nil }
+func (r *mk7StubRows) Next(dest []driver.Value) error {
+	if r.idx >= len(r.rows) {
+		return io.EOF
+	}
+	copy(dest, r.rows[r.idx])
+	r.idx++
+	return nil
+}
+
+type mk7StubConn struct {
+	fn func(string) (*mk7StubRows, error)
+}
+
+func (c mk7StubConn) Prepare(string) (driver.Stmt, error) { return nil, errors.New("unused") }
+func (c mk7StubConn) Close() error                        { return nil }
+func (c mk7StubConn) Begin() (driver.Tx, error)           { return nil, errors.New("unused") }
+func (c mk7StubConn) QueryContext(_ context.Context, q string, _ []driver.NamedValue) (driver.Rows, error) {
+	return c.fn(q)
+}
+
+type mk7StubConnector struct {
+	fn func(string) (*mk7StubRows, error)
+}
+
+func (c mk7StubConnector) Connect(context.Context) (driver.Conn, error) {
+	return mk7StubConn{fn: c.fn}, nil
+}
+func (c mk7StubConnector) Driver() driver.Driver { return nil }
+
+func TestPGCommunitiesCreated(t *testing.T) {
+	ts := time.Date(2026, 12, 1, 15, 30, 0, 0, time.FixedZone("X", 3600))
+	db := sql.OpenDB(mk7StubConnector{fn: func(q string) (*mk7StubRows, error) {
+		if strings.HasPrefix(q, "SELECT count(*)") {
+			return &mk7StubRows{cols: []string{"count"}, rows: [][]driver.Value{{int64(2)}}}, nil
+		}
+		return &mk7StubRows{
+			cols: []string{"id", "name", "owner", "participants", "started_time"},
+			rows: [][]driver.Value{
+				{int64(10), "With Time", "42", int64(3), ts},
+				{int64(11), "No Time", "43", int64(1), nil},
+			},
+		}, nil
+	}})
+	defer db.Close()
+
+	got, total, err := (&pgAPI{db: db}).Communities(context.Background(), 0, 20, 0)
+	if err != nil || total != 2 || len(got) != 2 {
+		t.Fatalf("Communities: %+v total=%d err=%v", got, total, err)
+	}
+	if got[0].Created == nil || !got[0].Created.Equal(ts) || got[0].Created.Location() != time.UTC {
+		t.Fatalf("unexpected created: %v", got[0].Created)
+	}
+	if got[1].Created != nil {
+		t.Fatalf("expected nil created, got %v", got[1].Created)
+	}
+	b, _ := json.Marshal(got[1])
+	if strings.Contains(string(b), "created") {
+		t.Fatalf("nil created should be omitted: %s", b)
 	}
 }

@@ -7,7 +7,7 @@ errors are `{"error": "..."}` with 400/404/503/501.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /api/v1/tournaments`, `GET /api/v1/tournaments/{id}` | Public community list and detail with ID, name, owner and participant count |
+| `GET /api/v1/tournaments`, `GET /api/v1/tournaments/{id}` | Public community list and detail with ID, name, owner, participant count and creation time (`created`, from `started_time` when set); `?official=true` on the list returns an empty page (`total: 0`) |
 | `GET /api/v1/courses` | `{items:[{course, ranked, ghosts}]}` |
 | `GET /api/v1/courses/{n}/rankings` | fastest first, `{rank, player, time_ms, time, updated}` (also `score` = time_ms) |
 | `GET /api/v1/courses/{n}/ghosts?owner=` | ghost objects of a course |

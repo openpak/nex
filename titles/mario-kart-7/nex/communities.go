@@ -2,16 +2,20 @@ package nex
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
+	"strings"
+	"time"
 )
 
 // OpenKart uses its tournaments URL for MK7 communities. Persistent gatherings
 // have membership, but no tournament seasons or competition scores.
 type community struct {
-	ID           uint32 `json:"id"`
-	Name         string `json:"name"`
-	Owner        string `json:"owner"`
-	Participants int    `json:"participants"`
+	ID           uint32     `json:"id"`
+	Name         string     `json:"name"`
+	Owner        string     `json:"owner"`
+	Participants int        `json:"participants"`
+	Created      *time.Time `json:"created,omitempty"`
 }
 
 func (a *apiServer) communities(w http.ResponseWriter, r *http.Request) {
@@ -30,6 +34,11 @@ func (a *apiServer) communities(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		limit, offset = 1, 0
+	}
+	// MK7 has no official Weekend Cups; honor ?official=true with an empty list.
+	if id == 0 && strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("official")), "true") {
+		writeJSON(w, http.StatusOK, page([]community{}, 0, offset, limit))
+		return
 	}
 	list, total, err := a.store.Communities(r.Context(), id, limit, offset)
 	if err != nil {
@@ -61,7 +70,7 @@ func (p *pgAPI) Communities(ctx context.Context, id uint64, limit, offset int) (
 	if err := p.db.QueryRowContext(ctx, "SELECT count(*)"+publicCommunities, id).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := p.db.QueryContext(ctx, `SELECT g.id,coalesce(nullif(btrim(g.description),''),'Community '||g.id),g.owner_pid::text,cardinality(g.participants)`+publicCommunities+` ORDER BY g.id DESC LIMIT $2 OFFSET $3`, id, limit, offset)
+	rows, err := p.db.QueryContext(ctx, `SELECT g.id,coalesce(nullif(btrim(g.description),''),'Community '||g.id),g.owner_pid::text,cardinality(g.participants),g.started_time`+publicCommunities+` ORDER BY g.id DESC LIMIT $2 OFFSET $3`, id, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -69,8 +78,13 @@ func (p *pgAPI) Communities(ctx context.Context, id uint64, limit, offset int) (
 	var out []community
 	for rows.Next() {
 		var c community
-		if err := rows.Scan(&c.ID, &c.Name, &c.Owner, &c.Participants); err != nil {
+		var created sql.NullTime
+		if err := rows.Scan(&c.ID, &c.Name, &c.Owner, &c.Participants, &created); err != nil {
 			return nil, 0, err
+		}
+		if created.Valid {
+			t := created.Time.UTC()
+			c.Created = &t
 		}
 		out = append(out, c)
 	}

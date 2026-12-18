@@ -81,6 +81,9 @@ func (c coreAPI) Courses(ctx context.Context) ([]apiCourse, error) {
 		if c.ds != nil {
 			l.Ghosts = 0 // and the ghosts
 		}
+		if l.Ranked == 0 && l.Ghosts == 0 {
+			continue
+		}
 		byCourse[l.Course] = l
 	}
 	if c.core != nil {
@@ -184,6 +187,8 @@ func (c coreAPI) apiObjects(ctx context.Context, items []coredatastore.Item) ([]
 		if it.Slot != nil {
 			s := int(*it.Slot)
 			o.Slot = &s
+			course := int(it.DataType)
+			o.Course = &course
 		}
 		if len(it.Info) > 0 && len(it.Info) <= 256 {
 			o.MetaHex = hex.EncodeToString(it.Info)
