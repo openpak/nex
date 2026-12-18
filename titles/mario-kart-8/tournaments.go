@@ -313,6 +313,10 @@ func (t *tournamentStore) ownerResult(res sql.Result, id uint32) *nex.Error {
 	return nex.NewError(nex.ResultCodes.Core.AccessDenied, "not the tournament's owner")
 }
 
+func normalizeCommunityCode(code string) string {
+	return strings.ReplaceAll(strings.TrimSpace(code), "-", "")
+}
+
 func buildSearchWhere(p simpleSearchParam) (string, []any, *nex.Error) {
 	where, args := []string{"true"}, []any{}
 	add := func(cond string, v any) {
@@ -325,10 +329,14 @@ func buildSearchWhere(p simpleSearchParam) (string, []any, *nex.Error) {
 	if p.Owner != 0 {
 		add("owner_pid = $%d", fmt.Sprint(p.Owner))
 	}
-	if p.CommunityCode != "" {
-		add("community_code = $%d", p.CommunityCode)
+	code := normalizeCommunityCode(p.CommunityCode)
+	if code != "" {
+		add("community_code = $%d", code)
 	}
-	if p.DateTime != 0 {
+	// Treat 0 and NEX DateTime::Future (year >= 9999) as unset/unbounded, and skip
+	// the active-window filter on exact ID or code lookups so players can find and
+	// bookmark upcoming tournaments before kickoff.
+	if p.DateTime != 0 && p.DateTime>>26 < 9999 && p.ID == 0 && code == "" {
 		dt := fmt.Sprint(p.DateTime)
 		add("(start_datetime = 0 OR start_datetime <= $%d::numeric)", dt)
 		add("(end_datetime = 0 OR end_datetime >= $%d::numeric)", dt)
@@ -353,6 +361,7 @@ func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnecti
 	if err != nil {
 		return invalid("%v", err)
 	}
+	p.CommunityCode = normalizeCommunityCode(p.CommunityCode)
 	if len(p.CommunityCode) > 12 || p.Range.Length > 100 {
 		return invalid("search param out of range")
 	}

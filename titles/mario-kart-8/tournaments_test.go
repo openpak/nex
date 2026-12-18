@@ -199,6 +199,35 @@ func TestSearchWhereDateTimeFilter(t *testing.T) {
 	if err != nil || !strings.Contains(where1, "start_datetime <= $") || !strings.Contains(where1, "end_datetime >= $") || len(args1) != 2 {
 		t.Fatalf("unexpected datetime where: %q %v err=%v", where1, args1, err)
 	}
+
+	// Hyphenated and whitespace-padded community codes normalize to 12 digits.
+	whereCode, argsCode, err := buildSearchWhere(simpleSearchParam{CommunityCode: " 1234-5678-9012 "})
+	if err != nil || !strings.Contains(whereCode, "community_code = $1") || len(argsCode) != 1 || argsCode[0] != "123456789012" {
+		t.Fatalf("unexpected normalized code where: %q %v err=%v", whereCode, argsCode, err)
+	}
+
+	// NEX DateTime::Future sentinels (year >= 9999) are treated as unset/unbounded.
+	for _, sentinel := range []uint64{0x9C3F3E0000, 0x9C3F3F7EFB} {
+		whereFut, argsFut, err := buildSearchWhere(simpleSearchParam{DateTime: sentinel})
+		if err != nil || strings.Contains(whereFut, "start_datetime") || strings.Contains(whereFut, "end_datetime") || len(argsFut) != 0 {
+			t.Fatalf("future sentinel %#x should be ignored: %q %v err=%v", sentinel, whereFut, argsFut, err)
+		}
+	}
+
+	// Exact community code lookup skips the DateTime active-window filter.
+	whereCodeDT, argsCodeDT, err := buildSearchWhere(simpleSearchParam{
+		CommunityCode: "1234-5678-9012",
+		DateTime:      123456,
+	})
+	if err != nil || strings.Contains(whereCodeDT, "start_datetime") || strings.Contains(whereCodeDT, "end_datetime") || len(argsCodeDT) != 1 || argsCodeDT[0] != "123456789012" {
+		t.Fatalf("exact code lookup should ignore datetime: %q %v err=%v", whereCodeDT, argsCodeDT, err)
+	}
+
+	// Exact ID lookup skips the DateTime active-window filter.
+	whereIDDT, argsIDDT, err := buildSearchWhere(simpleSearchParam{ID: 7, DateTime: 123456})
+	if err != nil || strings.Contains(whereIDDT, "start_datetime") || strings.Contains(whereIDDT, "end_datetime") || len(argsIDDT) != 1 {
+		t.Fatalf("exact ID lookup should ignore datetime: %q %v err=%v", whereIDDT, argsIDDT, err)
+	}
 }
 
 func TestOfficialCupValidation(t *testing.T) {
