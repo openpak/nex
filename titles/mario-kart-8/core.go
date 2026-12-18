@@ -28,8 +28,9 @@ const coreMaxObjectBytes = apiMaxBody
 // title's own tables.
 type coreAPI struct {
 	*pgAPI
-	core *coreranking.Store
-	ds   *coredatastore.Store
+	core  *coreranking.Store
+	ds    *coredatastore.Store
+	names NameResolver
 }
 
 func (c coreAPI) Rankings(ctx context.Context, course, limit, offset int) ([]apiRank, int, error) {

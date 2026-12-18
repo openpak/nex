@@ -38,7 +38,9 @@ import (
 	"github.com/lib/pq"
 	"github.com/minio/minio-go/v7"
 
+	nexhost "github.com/openpak/nex"
 	"github.com/openpak/nex/internal/coredatastore"
+	"github.com/openpak/nex/internal/coreid"
 )
 
 const (
@@ -52,6 +54,7 @@ const (
 type apiObject struct {
 	ID        uint64    `json:"id"`
 	Owner     string    `json:"owner"`
+	OwnerName string    `json:"owner_name,omitempty"`
 	Name      string    `json:"name"`
 	Size      int64     `json:"size"`
 	DataType  int       `json:"data_type"`
@@ -103,6 +106,7 @@ type apiCourse struct {
 type apiTournament struct {
 	ID            uint32     `json:"id"`
 	Owner         string     `json:"owner"`
+	OwnerName     string     `json:"owner_name,omitempty"`
 	Name          string     `json:"name"`
 	Description   string     `json:"description"`
 	Code          string     `json:"community_code"`
@@ -143,6 +147,7 @@ type tournamentAdminStore interface {
 type apiScore struct {
 	Rank    int       `json:"rank"`
 	Player  string    `json:"player"`
+	Name    string    `json:"name,omitempty"`
 	Score   int64     `json:"score"`
 	Team    int       `json:"team"`
 	Updated time.Time `json:"updated"`
@@ -185,13 +190,19 @@ type apiStore interface {
 type apiBodies func(ctx context.Context, id uint64) (io.ReadCloser, error)
 
 type apiServer struct {
-	store  apiStore
-	bodies apiBodies
-	mux    *http.ServeMux
+	store       apiStore
+	bodies      apiBodies
+	names       NameResolver
+	nameTimeout time.Duration // optional override for display-name batch timeout (defaults to 1.5s)
+	mux         *http.ServeMux
 }
 
 func newAPI(store apiStore, bodies apiBodies) http.Handler {
-	a := &apiServer{store: store, bodies: bodies, mux: http.NewServeMux()}
+	return newAPIWithNames(store, bodies, nil)
+}
+
+func newAPIWithNames(store apiStore, bodies apiBodies, names NameResolver) *apiServer {
+	a := &apiServer{store: store, bodies: bodies, names: names, mux: http.NewServeMux()}
 	a.mux.HandleFunc("GET /api/v1/mktv", a.highlights)
 	a.mux.HandleFunc("GET /api/v1/objects/{id}", a.object)
 	a.mux.HandleFunc("GET /api/v1/objects/{id}/body", a.body)
@@ -357,6 +368,7 @@ func (a *apiServer) highlights(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
+	a.fillObjectOwnerNames(r.Context(), items)
 	writeJSON(w, http.StatusOK, page(items, total, offset, limit))
 }
 
@@ -370,7 +382,9 @@ func (a *apiServer) object(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, o)
+	objs := []apiObject{o}
+	a.fillObjectOwnerNames(r.Context(), objs)
+	writeJSON(w, http.StatusOK, objs[0])
 }
 
 // body streams an object's bytes from S3. Only objects the store lists (completed, not deleted,
@@ -445,6 +459,7 @@ func (a *apiServer) ghosts(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
+	a.fillObjectOwnerNames(r.Context(), items)
 	writeJSON(w, http.StatusOK, page(items, total, offset, limit))
 }
 
@@ -496,6 +511,7 @@ func (a *apiServer) tournaments(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
+	a.fillTournamentOwnerNames(r.Context(), items)
 	writeJSON(w, http.StatusOK, page(items, total, offset, limit))
 }
 
@@ -533,6 +549,7 @@ func (a *apiServer) tournament(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, err)
 		return
 	}
+	a.fillTournamentNames(r.Context(), &t)
 	writeJSON(w, http.StatusOK, t)
 }
 
@@ -550,6 +567,7 @@ type pgAPI struct {
 	db *sql.DB
 	// mktvType, when >= 0, restricts highlights to one data_type.
 	mktvType int
+	names    NameResolver
 }
 
 const apiObjectColumnsBase = `o.data_id, o.owner_pid, o.name, o.size, o.data_type, o.persistence_slot, o.tags,
@@ -975,11 +993,22 @@ func (s *Server) startAPI() {
 			return client.GetObject(ctx, bucket, fmt.Sprintf("mk8/objects/%d.bin", id), minio.GetObjectOptions{})
 		}
 	}
-	var store apiStore = &pgAPI{db: s.db, mktvType: mktv}
-	if s.core != nil || s.ds != nil {
-		store = coreAPI{pgAPI: store.(*pgAPI), core: s.core, ds: s.ds}
+	var ids coreid.Resolver
+	if s.core != nil && s.core.IDs != nil {
+		ids = s.core.IDs
+	} else if s.ds != nil && s.ds.IDs != nil {
+		ids = s.ds.IDs
 	}
-	srv := &http.Server{Addr: addr, Handler: newAPI(store, bodies), ReadHeaderTimeout: 5 * time.Second}
+	var names NameResolver
+	if nc := nexhost.NewCoreNames(s.cfg, coreTitle.Network, ids); nc != nil {
+		names = nc
+	}
+	pg := &pgAPI{db: s.db, mktvType: mktv, names: names}
+	var store apiStore = pg
+	if s.core != nil || s.ds != nil {
+		store = coreAPI{pgAPI: pg, core: s.core, ds: s.ds, names: names}
+	}
+	srv := &http.Server{Addr: addr, Handler: newAPIWithNames(store, bodies, names), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		log.Printf("[mario-kart-8] read API on %s", addr)
 		if err := srv.ListenAndServe(); err != nil {

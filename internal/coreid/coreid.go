@@ -38,6 +38,7 @@ type Resolver interface {
 // Cache is a Resolver over an uncached Resolver with positive and negative TTLs.
 type Cache struct {
 	L           Resolver
+	Names       *NameCache    // optional cached display-name resolver
 	TTL         time.Duration // default 5 minutes
 	NegativeTTL time.Duration // default 30 seconds
 	Now         func() time.Time
@@ -139,6 +140,34 @@ func (c *Cache) PID(ctx context.Context, account string) (uint64, error) {
 	return p, nil
 }
 
+// DisplayName returns the cached OpenPak display name for an account id, or "" when unavailable.
+func (c *Cache) DisplayName(ctx context.Context, accountID string) (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	if c.Names != nil {
+		return c.Names.DisplayName(ctx, accountID)
+	}
+	if nr, ok := c.L.(NameResolver); ok {
+		return nr.DisplayName(ctx, accountID)
+	}
+	return "", nil
+}
+
+// DisplayNameByPID returns the cached OpenPak display name for a PID, or "" when unavailable.
+func (c *Cache) DisplayNameByPID(ctx context.Context, pid uint64) (string, error) {
+	if c == nil {
+		return "", nil
+	}
+	if c.Names != nil {
+		return c.Names.DisplayNameByPID(ctx, pid)
+	}
+	if nr, ok := c.L.(NameResolver); ok {
+		return nr.DisplayNameByPID(ctx, pid)
+	}
+	return "", nil
+}
+
 // Resolution is the uncached Resolver over nn-account's Resolution gRPC for one namespace ("wiiu" or
 // "3ds"). The key travels as X-API-Key, as nn-account expects.
 type Resolution struct {
@@ -200,11 +229,13 @@ func (r *Resolution) PID(ctx context.Context, account string) (uint64, error) {
 // erase.go use). The key travels as x-internal-key.
 type Links struct {
 	C         accountv1.LinksClient
+	Identity  accountv1.IdentityClient
+	Names     *NameCache
 	Key       string
 	Namespace string
 }
 
-// DialLinks connects to the account core's Links gRPC service.
+// DialLinks connects to the account core's Links and Identity gRPC services over one connection.
 func DialLinks(addr, key, namespace string) (*Links, error) {
 	if addr == "" || key == "" {
 		return nil, errors.New("coreid: account core address and key are required")
@@ -213,7 +244,15 @@ func DialLinks(addr, key, namespace string) (*Links, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Links{C: accountv1.NewLinksClient(conn), Key: key, Namespace: namespace}, nil
+	l := &Links{
+		C:         accountv1.NewLinksClient(conn),
+		Identity:  accountv1.NewIdentityClient(conn),
+		Key:       key,
+		Namespace: namespace,
+	}
+	l.Names = NewNameCache(l, l.Identity)
+	l.Names.Key = key
+	return l, nil
 }
 
 func (l *Links) ctx(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -280,4 +319,20 @@ func (l *Links) PID(ctx context.Context, account string) (uint64, error) {
 		return 0, ErrNoLink
 	}
 	return pid, nil
+}
+
+// DisplayName returns the cached OpenPak display name for an account id, or "" when unavailable.
+func (l *Links) DisplayName(ctx context.Context, accountID string) (string, error) {
+	if l == nil || l.Names == nil {
+		return "", nil
+	}
+	return l.Names.DisplayName(ctx, accountID)
+}
+
+// DisplayNameByPID returns the cached OpenPak display name for a PID, or "" when unavailable.
+func (l *Links) DisplayNameByPID(ctx context.Context, pid uint64) (string, error) {
+	if l == nil || l.Names == nil {
+		return "", nil
+	}
+	return l.Names.DisplayNameByPID(ctx, pid)
 }

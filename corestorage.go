@@ -194,6 +194,39 @@ func coreResolver(cfg Config, storeName, network string) (coreid.Resolver, error
 	return coreid.DialResolution(cfg.AccountGRPCAddr, cfg.AccountGRPCKey, network)
 }
 
+// NewCoreNames dials the account core using the existing NEX_CORE_ADDR (or ACCOUNT_GRPC_ADDR) and
+// NEX_CORE_KEY (or ACCOUNT_INTERNAL_KEY) settings and returns a cached display-name resolver.
+// When ids is nil, PIDs resolve through nn-account's Resolution service (when cfg sets
+// AccountGRPCAddr on non-Switch networks) or the account core's Links service. It returns nil when
+// the account core is not configured or cannot be dialed.
+func NewCoreNames(cfg Config, network string, ids coreid.Resolver) *coreid.NameCache {
+	addr := env("NEX_CORE_ADDR", os.Getenv("ACCOUNT_GRPC_ADDR"))
+	key := env("NEX_CORE_KEY", os.Getenv("ACCOUNT_INTERNAL_KEY"))
+	if addr == "" || key == "" {
+		return nil
+	}
+	links, err := coreid.DialLinks(addr, key, network)
+	if err != nil {
+		log.Printf("[%s] core names: %v", cfg.Title, err)
+		return nil
+	}
+	if ids == nil {
+		if network != "switch" && cfg.AccountGRPCAddr != "" {
+			res, err := coreid.DialResolution(cfg.AccountGRPCAddr, cfg.AccountGRPCKey, network)
+			if err != nil {
+				log.Printf("[%s] core names resolution: %v", cfg.Title, err)
+				return nil
+			}
+			ids = &coreid.Cache{L: res}
+		} else {
+			ids = &coreid.Cache{L: links}
+		}
+	}
+	nc := coreid.NewNameCache(ids, links.Identity)
+	nc.Key = links.Key
+	return nc
+}
+
 // NewCoreDataStore builds the core-backed DataStore of a title (NEX_CORE_STORAGE=datastore):
 // objects, bodies and ratings in title-storage. It needs NEX_TITLE_STORAGE_ADDR (key
 // NEX_TITLE_STORAGE_KEY or TITLE_STORAGE_INTERNAL_KEY) and nn-account (PID <-> account, or
