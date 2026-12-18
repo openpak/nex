@@ -21,6 +21,12 @@ import (
 // ErrBadCup marks invalid operator-supplied MK8 official Weekend Cup definitions.
 var ErrBadCup = errors.New("invalid mk8 official cup definition")
 
+// Official cup rune limits matching MK8D (switch-nex) and in-game display bounds.
+const (
+	maxOfficialCupNameRunes = 20
+	maxOfficialCupTeamRunes = 12
+)
+
 // OfficialCupRequest describes an operator-managed official MK8 Weekend Cup.
 type OfficialCupRequest struct {
 	ID            *uint32    `json:"id,omitempty"`
@@ -84,16 +90,16 @@ func (r *OfficialCupRequest) normalizeAndValidate() (simpleSearchObject, error) 
 	r.RedTeam = strings.TrimSpace(r.RedTeam)
 	r.BlueTeam = strings.TrimSpace(r.BlueTeam)
 
-	if err := checkText("name", r.Name, 1, maxTournamentNameRunes); err != nil {
+	if err := checkText("name", r.Name, 1, maxOfficialCupNameRunes); err != nil {
 		return simpleSearchObject{}, fmt.Errorf("%w: %v", ErrBadCup, err)
 	}
 	if err := checkText("description", r.Description, 0, maxTournamentDescRunes); err != nil {
 		return simpleSearchObject{}, fmt.Errorf("%w: %v", ErrBadCup, err)
 	}
-	if err := checkText("red_team", r.RedTeam, 0, maxTournamentNameRunes); err != nil {
+	if err := checkText("red_team", r.RedTeam, 0, maxOfficialCupTeamRunes); err != nil {
 		return simpleSearchObject{}, fmt.Errorf("%w: %v", ErrBadCup, err)
 	}
-	if err := checkText("blue_team", r.BlueTeam, 0, maxTournamentNameRunes); err != nil {
+	if err := checkText("blue_team", r.BlueTeam, 0, maxOfficialCupTeamRunes); err != nil {
 		return simpleSearchObject{}, fmt.Errorf("%w: %v", ErrBadCup, err)
 	}
 	if len(r.Attributes) == 0 {

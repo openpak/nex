@@ -3,11 +3,13 @@ package mk8wiiu
 import (
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf16"
 
 	nex "github.com/PretendoNetwork/nex-go/v2"
@@ -231,8 +233,6 @@ func TestSearchWhereDateTimeFilter(t *testing.T) {
 }
 
 func TestOfficialCupValidation(t *testing.T) {
-	now := goodTournament()
-	_ = now
 	req := OfficialCupRequest{
 		Name:        "Weekend Cup",
 		Description: "Teams 150cc",
@@ -241,7 +241,60 @@ func TestOfficialCupValidation(t *testing.T) {
 		RepeatType:  1,
 		GamesetNum:  12,
 	}
-	if _, err := req.normalizeAndValidate(); err == nil {
-		t.Fatal("missing start/end accepted")
+	if _, err := req.normalizeAndValidate(); !errors.Is(err, ErrBadCup) {
+		t.Fatalf("missing start/end: err=%v, want ErrBadCup", err)
+	}
+
+	start := time.Date(2026, 12, 18, 18, 0, 0, 0, time.UTC)
+	end := start.Add(48 * time.Hour)
+
+	for _, cup := range []struct {
+		name, red, blue string
+	}{
+		{"Winter Kickoff Cup", "", ""},
+		{"Fire vs Snow Cup", "Fire", "Snow"},
+		{"New Year Grand Prix", "", ""},
+		{"January Team Cup", "Red Shells", "Blue Shells"},
+	} {
+		r := OfficialCupRequest{
+			Name:        cup.name,
+			Description: strings.Repeat("d", 100),
+			RedTeam:     cup.red,
+			BlueTeam:    cup.blue,
+			Start:       &start,
+			End:         &end,
+		}
+		if _, err := r.normalizeAndValidate(); err != nil {
+			t.Errorf("official cup %q (%q/%q) rejected: %v", cup.name, cup.red, cup.blue, err)
+		}
+	}
+
+	exact := OfficialCupRequest{
+		Name:     strings.Repeat("★", maxOfficialCupNameRunes),
+		RedTeam:  strings.Repeat("赤", maxOfficialCupTeamRunes),
+		BlueTeam: strings.Repeat("青", maxOfficialCupTeamRunes),
+		Start:    &start,
+		End:      &end,
+	}
+	if _, err := exact.normalizeAndValidate(); err != nil {
+		t.Fatalf("exact rune limits rejected: %v", err)
+	}
+
+	for _, tc := range []struct {
+		label string
+		mut   func(*OfficialCupRequest)
+	}{
+		{"empty name", func(r *OfficialCupRequest) { r.Name = "   " }},
+		{"name 21 ASCII", func(r *OfficialCupRequest) { r.Name = strings.Repeat("a", maxOfficialCupNameRunes+1) }},
+		{"name 21 multibyte", func(r *OfficialCupRequest) { r.Name = strings.Repeat("★", maxOfficialCupNameRunes+1) }},
+		{"red_team 13 ASCII", func(r *OfficialCupRequest) { r.RedTeam = strings.Repeat("r", maxOfficialCupTeamRunes+1) }},
+		{"blue_team 13 ASCII", func(r *OfficialCupRequest) { r.BlueTeam = strings.Repeat("b", maxOfficialCupTeamRunes+1) }},
+		{"blue_team 13 multibyte", func(r *OfficialCupRequest) { r.BlueTeam = strings.Repeat("青", maxOfficialCupTeamRunes+1) }},
+	} {
+		r := OfficialCupRequest{Name: "OK", Start: &start, End: &end}
+		tc.mut(&r)
+		if _, err := r.normalizeAndValidate(); !errors.Is(err, ErrBadCup) {
+			t.Errorf("%s: err=%v, want ErrBadCup", tc.label, err)
+		}
 	}
 }
