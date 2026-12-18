@@ -13,8 +13,9 @@ Configuration: `MK8_API_ADDR` (listen address; unset = off), `MK8_MKTV_DATA_TYPE
 | `GET /api/v1/courses/{n}/ghosts?owner=` | ghosts for a course (includes `course` = `data_type` on objects with a persistence slot) |
 | `GET /api/v1/courses/{n}/rankings` | time-trial ranking, `{rank, player, time_ms, time, updated}` |
 | `GET /api/v1/players/{pid}/rankings` | one player's `{course, rank, of, time}` per course |
+| `GET /api/v1/players/{pid}/tournaments` | paged `{id, name, official, season, rank, score, team, updated}` standings for one player, newest first (`limit` defaults to 50, capped at 100) |
 | `GET /api/v1/tournaments` | tournaments, newest first |
-| `GET /api/v1/tournaments/{id}?season=` | one tournament with the top 100 of a season (current by default); `current_season` preserves the active season and `participants` counts the requested season when `?season=` is given |
+| `GET /api/v1/tournaments/{id}?season=&limit=&offset=&player=` | one tournament with a page of a season's leaderboard (`limit` defaults to 100, capped at 100; `total_scores` gives the season's score count). `current_season` preserves the active season and `participants` counts the requested season when `?season=` is given; optional `?player=<pid>` populates `my_score` with the player's standing (even when outside the current page) |
 
 ## What is a fact and what is inferred
 

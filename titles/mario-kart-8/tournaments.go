@@ -3,6 +3,7 @@ package mk8wiiu
 import (
 	"database/sql"
 	"fmt"
+	"log"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -356,6 +357,23 @@ func buildSearchWhere(p simpleSearchParam) (string, []any, *nex.Error) {
 	return strings.Join(where, " AND "), args, nil
 }
 
+func formatLogCode(code string) string {
+	if len(code) == 12 && strings.Trim(code, "0123456789") == "" {
+		return "code=" + code
+	}
+	return fmt.Sprintf("code_len=%d", len(code))
+}
+
+func formatLogConds(conds []searchCondition) string {
+	var parts []string
+	for i, c := range conds {
+		if c.Operator != 0 || c.Value != 0 {
+			parts = append(parts, fmt.Sprintf("%d:%d=%d", i, c.Operator, c.Value))
+		}
+	}
+	return strings.Join(parts, ",")
+}
+
 func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnection, out *nex.ByteStreamOut) *nex.Error {
 	p, err := readSimpleSearchParam(in)
 	if err != nil {
@@ -387,6 +405,8 @@ func (s *Server) searchTournaments(in *nex.ByteStreamIn, conn *nex.PRUDPConnecti
 		}
 		result = append(result, o)
 	}
+	log.Printf("[mario-kart-8] searchTournaments id=%d owner_set=%t %s dt=%#x conds=[%s] n=%d",
+		p.ID, p.Owner != 0, formatLogCode(p.CommunityCode), p.DateTime, formatLogConds(p.Conditions), len(result))
 	writeSimpleSearchObjects(out, result)
 	return nil
 }
@@ -412,6 +432,13 @@ func (s *Server) tournamentsByID(in *nex.ByteStreamIn, conn *nex.PRUDPConnection
 		}
 		result = append(result, o)
 	}
+	shown := ids
+	suffix := ""
+	if len(shown) > 20 {
+		shown = shown[:20]
+		suffix = "..."
+	}
+	log.Printf("[mario-kart-8] tournamentsByID id_count=%d ids=%v%s n=%d", len(ids), shown, suffix, len(result))
 	writeSimpleSearchObjects(out, result)
 	return nil
 }

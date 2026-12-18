@@ -63,7 +63,7 @@ type CupParticipantsResponse struct {
 }
 
 func defaultMK8Attributes() []uint32 {
-	return []uint32{1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0}
+	return []uint32{1, 3, 3, 1, 1, 1, 1, 1, 1, 3, 1, 3, 1, 1, 0, 0, 0, 0, 0, 0}
 }
 
 func deterministicCode12(id *uint32, name string) string {
@@ -115,7 +115,26 @@ func (r *OfficialCupRequest) normalizeAndValidate() (simpleSearchObject, error) 
 		return simpleSearchObject{}, fmt.Errorf("%w: start and end are required with end after start", ErrBadCup)
 	}
 
+	if r.RepeatType == 0 {
+		r.RepeatType = 3
+	}
+	if r.GamesetNum == 0 {
+		r.GamesetNum = 5
+	}
+	if r.BattleTime == 0 {
+		r.BattleTime = 2
+	}
+	if r.RepeatType == 3 {
+		if r.EndDaytime == 0 {
+			r.EndDaytime = 395616
+		}
+		if r.EndTime == 0 {
+			r.EndTime = 4800
+		}
+	}
+
 	metaBytes := encodeTournamentMetadata(tournamentMetadata{
+		Revision:    0x6a,
 		Name:        r.Name,
 		Description: r.Description,
 		RedTeam:     r.RedTeam,
@@ -124,7 +143,7 @@ func (r *OfficialCupRequest) normalizeAndValidate() (simpleSearchObject, error) 
 		RepeatType:  r.RepeatType,
 		GamesetNum:  r.GamesetNum,
 		BattleTime:  r.BattleTime,
-		Version:     1,
+		Version:     0,
 	})
 	obj := simpleSearchObject{
 		Owner:         1,
@@ -229,7 +248,7 @@ func (p *pgAPI) UpsertOfficialCup(ctx context.Context, req OfficialCupRequest) (
 		}
 		return apiTournament{}, err
 	}
-	return p.Tournament(ctx, uint32(outID), 0, apiMaxLimit)
+	return p.Tournament(ctx, uint32(outID), 0, apiMaxLimit, 0, "")
 }
 
 func (p *pgAPI) DeleteOfficialCup(ctx context.Context, id uint32) (bool, error) {

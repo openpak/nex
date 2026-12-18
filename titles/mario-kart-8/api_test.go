@@ -30,6 +30,7 @@ type fakeStore struct {
 	course       int
 	limit        int
 	offset       int
+	player       string
 	officialOnly bool
 }
 
@@ -55,6 +56,10 @@ func (f *fakeStore) Courses(context.Context) ([]apiCourse, error) { return nil, 
 func (f *fakeStore) PlayerRankings(context.Context, string) ([]apiPlayerRank, error) {
 	return nil, f.err
 }
+func (f *fakeStore) PlayerTournaments(_ context.Context, pid string, limit, offset int) ([]apiPlayerTournament, int, error) {
+	f.player, f.limit, f.offset = pid, limit, offset
+	return nil, 0, f.err
+}
 func (f *fakeStore) Tournaments(_ context.Context, limit, offset int) ([]apiTournament, int, error) {
 	f.officialOnly = false
 	return []apiTournament{
@@ -68,7 +73,8 @@ func (f *fakeStore) OfficialTournaments(_ context.Context, limit, offset int) ([
 		{ID: 20001, Name: "Official Cup", Official: true, RepeatType: 1, GamesetNum: 12, RedTeam: "Fire", BlueTeam: "Ice", TeamScores: []int64{10, 20, 1, 1}},
 	}, 1, f.err
 }
-func (f *fakeStore) Tournament(_ context.Context, id uint32, season int64, _ int) (apiTournament, error) {
+func (f *fakeStore) Tournament(_ context.Context, id uint32, season int64, limit, offset int, player string) (apiTournament, error) {
+	f.limit, f.offset, f.player = limit, offset, player
 	if id != 20001 {
 		return apiTournament{}, errAPINotFound
 	}
@@ -318,11 +324,11 @@ func TestPostgresAPI(t *testing.T) {
 	if err != nil || total != 1 || tl[0].Name != "Cup" || tl[0].Start != nil {
 		t.Fatalf("tournaments: %+v %v", tl, err)
 	}
-	tt, err := p.Tournament(ctx, tl[0].ID, 0, 10)
-	if err != nil || len(tt.Scores) != 2 || tt.Scores[0].Score != 30 || tt.Scores[0].Rank != 1 || tt.CurrentSeason != 1 {
+	tt, err := p.Tournament(ctx, tl[0].ID, 0, 10, 0, "")
+	if err != nil || len(tt.Scores) != 2 || tt.TotalScores != 2 || tt.Scores[0].Score != 30 || tt.Scores[0].Rank != 1 || tt.CurrentSeason != 1 {
 		t.Fatalf("tournament: %+v %v", tt, err)
 	}
-	if _, err := p.Tournament(ctx, 1, 0, 10); !errors.Is(err, errAPINotFound) {
+	if _, err := p.Tournament(ctx, 1, 0, 10, 0, ""); !errors.Is(err, errAPINotFound) {
 		t.Fatalf("missing tournament: %v", err)
 	}
 }
@@ -581,26 +587,172 @@ func TestTournamentSeasonAndCurrentSeason(t *testing.T) {
 	p := &pgAPI{db: db}
 	ctx := context.Background()
 
-	// Omitted season: keeps lifetime total_participants and preserves CurrentSeason.
-	cur, err := p.Tournament(ctx, 20001, 0, 10)
+	// Omitted season: keeps lifetime total_participants, preserves CurrentSeason, populates TotalScores.
+	cur, err := p.Tournament(ctx, 20001, 0, 10, 0, "")
 	if err != nil {
 		t.Fatalf("default season: %v", err)
 	}
-	if cur.Season != 3 || cur.CurrentSeason != 3 || cur.Participants != 42 || seasonCountCalls != 0 {
-		t.Fatalf("default season got season=%d current=%d participants=%d countCalls=%d", cur.Season, cur.CurrentSeason, cur.Participants, seasonCountCalls)
+	if cur.Season != 3 || cur.CurrentSeason != 3 || cur.Participants != 42 || cur.TotalScores != 7 || seasonCountCalls != 1 || lastSeasonArg != 3 {
+		t.Fatalf("default season got season=%d current=%d participants=%d total_scores=%d countCalls=%d arg=%d", cur.Season, cur.CurrentSeason, cur.Participants, cur.TotalScores, seasonCountCalls, lastSeasonArg)
 	}
 
 	// Explicit season: preserves CurrentSeason=3, overwrites Season=1, scopes Participants=7.
-	past, err := p.Tournament(ctx, 20001, 1, 10)
+	past, err := p.Tournament(ctx, 20001, 1, 10, 0, "")
 	if err != nil {
 		t.Fatalf("explicit season: %v", err)
 	}
-	if past.Season != 1 || past.CurrentSeason != 3 || past.Participants != 7 || seasonCountCalls != 1 || lastSeasonArg != 1 {
-		t.Fatalf("explicit season got season=%d current=%d participants=%d countCalls=%d arg=%d", past.Season, past.CurrentSeason, past.Participants, seasonCountCalls, lastSeasonArg)
+	if past.Season != 1 || past.CurrentSeason != 3 || past.Participants != 7 || past.TotalScores != 7 || seasonCountCalls != 2 || lastSeasonArg != 1 {
+		t.Fatalf("explicit season got season=%d current=%d participants=%d total_scores=%d countCalls=%d arg=%d", past.Season, past.CurrentSeason, past.Participants, past.TotalScores, seasonCountCalls, lastSeasonArg)
 	}
 	b, _ := json.Marshal(past)
-	if !strings.Contains(string(b), `"current_season":3`) || !strings.Contains(string(b), `"season":1`) {
+	if !strings.Contains(string(b), `"current_season":3`) || !strings.Contains(string(b), `"season":1`) || !strings.Contains(string(b), `"total_scores":7`) {
 		t.Fatalf("unexpected json: %s", b)
+	}
+}
+
+func TestTournamentDetailPaginationAndMyScore(t *testing.T) {
+	f := &fakeStore{}
+	h := newAPI(f, nil)
+	if c := get(t, h, "/api/v1/tournaments/20001").Code; c != 200 || f.limit != 100 || f.offset != 0 || f.player != "" {
+		t.Fatalf("defaults: code=%d limit=%d offset=%d player=%q", c, f.limit, f.offset, f.player)
+	}
+	if c := get(t, h, "/api/v1/tournaments/20001?limit=500&offset=50&player=001800000005").Code; c != 200 || f.limit != 100 || f.offset != 50 || f.player != "1800000005" {
+		t.Fatalf("params: code=%d limit=%d offset=%d player=%q", c, f.limit, f.offset, f.player)
+	}
+	for _, bad := range []string{"player=abc", "player=-1", "player=999999999999999999999", "limit=-1", "offset=-1"} {
+		if c := get(t, h, "/api/v1/tournaments/20001?"+bad).Code; c != 400 {
+			t.Errorf("%s: got %d, want 400", bad, c)
+		}
+	}
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	var myScoreQueries int
+	var myScoreFound bool
+	var lastLimit, lastOffset int64
+	db := openStubDB(t, func(q string, args []driver.NamedValue) (stubQueryResult, error) {
+		switch {
+		case strings.Contains(q, "FROM mk8.tournaments WHERE id = $1"):
+			return stubQueryResult{
+				cols: tournamentRowCols,
+				rows: [][]driver.Value{
+					{int64(20001), "1", "Cup", "", "111122223333", []byte("{1,3,3,1,1}"), []byte{}, int64(0), int64(0), int64(0), int64(0), "0", "0", true, int64(25), int64(2), now},
+				},
+			}, nil
+		case strings.HasPrefix(q, "SELECT count(*) FROM mk8.tournament_scores"):
+			return stubQueryResult{cols: []string{"count"}, rows: [][]driver.Value{{int64(25)}}}, nil
+		case strings.Contains(q, "AND s.pid = $3::numeric"):
+			mu.Lock()
+			myScoreQueries++
+			found := myScoreFound
+			mu.Unlock()
+			if !found {
+				return stubQueryResult{cols: []string{"pid", "score", "team_id", "last_update", "rank"}}, nil
+			}
+			return stubQueryResult{
+				cols: []string{"pid", "score", "team_id", "last_update", "rank"},
+				rows: [][]driver.Value{{"1800000099", int64(12), int64(1), now, int64(19)}},
+			}, nil
+		case strings.Contains(q, "LIMIT $3 OFFSET $4"):
+			mu.Lock()
+			lastLimit = args[2].Value.(int64)
+			lastOffset = args[3].Value.(int64)
+			mu.Unlock()
+			return stubQueryResult{
+				cols: []string{"pid", "score", "team_id", "last_update"},
+				rows: [][]driver.Value{
+					{"1800000001", int64(50), int64(0), now},
+					{"1800000002", int64(40), int64(1), now},
+				},
+			}, nil
+		default:
+			t.Fatalf("unexpected query: %s", q)
+			return stubQueryResult{}, nil
+		}
+	})
+	db.SetMaxOpenConns(1)
+	p := &pgAPI{db: db}
+	ctx := context.Background()
+
+	// Player on current page: copied from Scores, no extra query.
+	got, err := p.Tournament(ctx, 20001, 0, 2, 10, "1800000002")
+	if err != nil {
+		t.Fatalf("in-page player: %v", err)
+	}
+	if lastLimit != 2 || lastOffset != 10 || got.TotalScores != 25 || len(got.Scores) != 2 || got.Scores[0].Rank != 11 || got.Scores[1].Rank != 12 {
+		t.Fatalf("pagination mismatch: %+v", got)
+	}
+	if got.MyScore == nil || got.MyScore.Player != "1800000002" || got.MyScore.Rank != 12 || got.MyScore.Score != 40 || myScoreQueries != 0 {
+		t.Fatalf("in-page my_score mismatch: %+v queries=%d", got.MyScore, myScoreQueries)
+	}
+
+	// Player outside current page (present in DB).
+	myScoreFound = true
+	got, err = p.Tournament(ctx, 20001, 0, 2, 10, "1800000099")
+	if err != nil {
+		t.Fatalf("off-page player: %v", err)
+	}
+	if got.MyScore == nil || got.MyScore.Player != "1800000099" || got.MyScore.Rank != 19 || got.MyScore.Score != 12 || myScoreQueries != 1 {
+		t.Fatalf("off-page my_score mismatch: %+v queries=%d", got.MyScore, myScoreQueries)
+	}
+
+	// Player with no score.
+	myScoreFound = false
+	got, err = p.Tournament(ctx, 20001, 0, 2, 10, "1800000123")
+	if err != nil {
+		t.Fatalf("missing player: %v", err)
+	}
+	if got.MyScore != nil || myScoreQueries != 2 {
+		t.Fatalf("missing player should leave my_score nil: %+v queries=%d", got.MyScore, myScoreQueries)
+	}
+}
+
+func TestPlayerTournaments(t *testing.T) {
+	f := &fakeStore{}
+	h := newAPI(f, nil)
+	for _, bad := range []string{"/api/v1/players/abc/tournaments", "/api/v1/players/999999999999999999999/tournaments", "/api/v1/players/5/tournaments?limit=-1"} {
+		if c := get(t, h, bad).Code; c != 400 {
+			t.Errorf("%s: got %d, want 400", bad, c)
+		}
+	}
+	w := get(t, h, "/api/v1/players/1800000005/tournaments")
+	if w.Code != 200 || f.player != "1800000005" || f.limit != 50 || f.offset != 0 || !strings.Contains(w.Body.String(), `"items":[]`) {
+		t.Fatalf("defaults: code=%d limit=%d offset=%d body=%s", w.Code, f.limit, f.offset, w.Body)
+	}
+	if c := get(t, h, "/api/v1/players/1800000005/tournaments?limit=250&offset=15").Code; c != 200 || f.limit != 100 || f.offset != 15 {
+		t.Fatalf("cap: code=%d limit=%d offset=%d", c, f.limit, f.offset)
+	}
+
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	db := openStubDB(t, func(q string, args []driver.NamedValue) (stubQueryResult, error) {
+		switch {
+		case strings.HasPrefix(q, "SELECT count(*) FROM mk8.tournament_scores WHERE pid = $1::numeric"):
+			return stubQueryResult{cols: []string{"count"}, rows: [][]driver.Value{{int64(2)}}}, nil
+		case strings.Contains(q, "JOIN mk8.tournaments t ON t.id = s.tournament_id"):
+			return stubQueryResult{
+				cols: []string{"id", "name", "official", "season_id", "rank", "score", "team_id", "last_update"},
+				rows: [][]driver.Value{
+					{int64(900001), "Weekend Cup", true, int64(3), int64(4), int64(88), int64(1), now},
+				},
+			}, nil
+		default:
+			t.Fatalf("unexpected query: %s", q)
+			return stubQueryResult{}, nil
+		}
+	})
+	items, total, err := (&pgAPI{db: db}).PlayerTournaments(context.Background(), "1800000005", 50, 0)
+	if err != nil || total != 2 || len(items) != 1 {
+		t.Fatalf("PlayerTournaments: items=%+v total=%d err=%v", items, total, err)
+	}
+	want := apiPlayerTournament{ID: 900001, Name: "Weekend Cup", Official: true, Season: 3, Rank: 4, Score: 88, Team: 1, Updated: now}
+	if items[0] != want {
+		t.Fatalf("got %+v, want %+v", items[0], want)
+	}
+	b, _ := json.Marshal(items[0])
+	for _, key := range []string{`"id":900001`, `"name":"Weekend Cup"`, `"official":true`, `"season":3`, `"rank":4`, `"score":88`, `"team":1`, `"updated":`} {
+		if !strings.Contains(string(b), key) {
+			t.Errorf("missing %s in %s", key, b)
+		}
 	}
 }
 

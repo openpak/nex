@@ -124,8 +124,10 @@ type apiTournament struct {
 	Participants  int64      `json:"participants"`
 	Season        int64      `json:"season"`
 	CurrentSeason int64      `json:"current_season,omitempty"`
+	TotalScores   int        `json:"total_scores,omitempty"`
 	Created       time.Time  `json:"created"`
 	Scores        []apiScore `json:"scores,omitempty"`
+	MyScore       *apiScore  `json:"my_score,omitempty"`
 }
 
 type officialTournamentsStore interface {
@@ -146,6 +148,17 @@ type apiScore struct {
 	Updated time.Time `json:"updated"`
 }
 
+type apiPlayerTournament struct {
+	ID       uint32    `json:"id"`
+	Name     string    `json:"name"`
+	Official bool      `json:"official,omitempty"`
+	Season   int64     `json:"season"`
+	Rank     int       `json:"rank"`
+	Score    int64     `json:"score"`
+	Team     int       `json:"team,omitempty"`
+	Updated  time.Time `json:"updated"`
+}
+
 type apiPage[T any] struct {
 	Total  int `json:"total"`
 	Offset int `json:"offset"`
@@ -163,8 +176,9 @@ type apiStore interface {
 	Rankings(ctx context.Context, course, limit, offset int) ([]apiRank, int, error)
 	Courses(ctx context.Context) ([]apiCourse, error)
 	PlayerRankings(ctx context.Context, pid string) ([]apiPlayerRank, error)
+	PlayerTournaments(ctx context.Context, pid string, limit, offset int) ([]apiPlayerTournament, int, error)
 	Tournaments(ctx context.Context, limit, offset int) ([]apiTournament, int, error)
-	Tournament(ctx context.Context, id uint32, season int64, limit int) (apiTournament, error)
+	Tournament(ctx context.Context, id uint32, season int64, limit, offset int, player string) (apiTournament, error)
 }
 
 // apiBodies opens an object body; nil when the title has no S3 store configured.
@@ -185,6 +199,7 @@ func newAPI(store apiStore, bodies apiBodies) http.Handler {
 	a.mux.HandleFunc("GET /api/v1/courses/{course}/ghosts", a.ghosts)
 	a.mux.HandleFunc("GET /api/v1/courses/{course}/rankings", a.rankings)
 	a.mux.HandleFunc("GET /api/v1/players/{pid}/rankings", a.playerRankings)
+	a.mux.HandleFunc("GET /api/v1/players/{pid}/tournaments", a.playerTournaments)
 	a.mux.HandleFunc("GET /api/v1/tournaments", a.tournaments)
 	a.mux.HandleFunc("GET /api/v1/tournaments/{id}", a.tournament)
 	a.mux.HandleFunc("POST /internal/v1/tournaments/validate", mk8TournamentAdminAuth(a.adminValidateTournament))
@@ -241,7 +256,11 @@ func badRequest(w http.ResponseWriter, msg string) {
 
 // paging reads limit and offset; ok is false after it has already answered 400.
 func paging(w http.ResponseWriter, r *http.Request) (limit, offset int, ok bool) {
-	limit, offset = apiDefaultLimit, 0
+	return pagingWithDefault(w, r, apiDefaultLimit)
+}
+
+func pagingWithDefault(w http.ResponseWriter, r *http.Request, defaultLimit int) (limit, offset int, ok bool) {
+	limit, offset = defaultLimit, 0
 	for name, dst := range map[string]*int{"limit": &limit, "offset": &offset} {
 		if v := r.URL.Query().Get(name); v != "" {
 			n, err := strconv.Atoi(v)
@@ -253,7 +272,7 @@ func paging(w http.ResponseWriter, r *http.Request) (limit, offset int, ok bool)
 		}
 	}
 	if limit == 0 {
-		limit = apiDefaultLimit
+		limit = defaultLimit
 	}
 	if limit > apiMaxLimit {
 		limit = apiMaxLimit
@@ -298,6 +317,23 @@ func (a *apiServer) playerRankings(w http.ResponseWriter, r *http.Request) {
 		items = []apiPlayerRank{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (a *apiServer) playerTournaments(w http.ResponseWriter, r *http.Request) {
+	pidNum, ok := pathUint(w, r, "pid", 64)
+	if !ok {
+		return
+	}
+	limit, offset, ok := pagingWithDefault(w, r, 50)
+	if !ok {
+		return
+	}
+	items, total, err := a.store.PlayerTournaments(r.Context(), strconv.FormatUint(pidNum, 10), limit, offset)
+	if err != nil {
+		writeAPIError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page(items, total, offset, limit))
 }
 
 func page[T any](items []T, total, offset, limit int) apiPage[T] {
@@ -463,8 +499,8 @@ func (a *apiServer) tournaments(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, page(items, total, offset, limit))
 }
 
-// tournament is one tournament with the top of one season's leaderboard (the current season
-// unless ?season= says otherwise).
+// tournament is one tournament with a page of one season's leaderboard (the current season
+// unless ?season= says otherwise) and an optional ?player= standing.
 func (a *apiServer) tournament(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathUint(w, r, "id", 32)
 	if !ok {
@@ -479,7 +515,20 @@ func (a *apiServer) tournament(w http.ResponseWriter, r *http.Request) {
 		}
 		season = n
 	}
-	t, err := a.store.Tournament(r.Context(), uint32(id), season, apiMaxLimit)
+	limit, offset, ok := pagingWithDefault(w, r, apiMaxLimit)
+	if !ok {
+		return
+	}
+	var player string
+	if v := r.URL.Query().Get("player"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			badRequest(w, "player must be a PID")
+			return
+		}
+		player = strconv.FormatUint(n, 10)
+	}
+	t, err := a.store.Tournament(r.Context(), uint32(id), season, limit, offset, player)
 	if err != nil {
 		writeAPIError(w, err)
 		return
@@ -806,7 +855,39 @@ func (p *pgAPI) OfficialTournaments(ctx context.Context, limit, offset int) ([]a
 	return p.tournamentsFiltered(ctx, true, limit, offset)
 }
 
-func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit int) (apiTournament, error) {
+func (p *pgAPI) PlayerTournaments(ctx context.Context, pid string, limit, offset int) ([]apiPlayerTournament, int, error) {
+	var total int
+	if err := p.db.QueryRowContext(ctx, `SELECT count(*) FROM mk8.tournament_scores WHERE pid = $1::numeric`, pid).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := p.db.QueryContext(ctx, `SELECT t.id, t.name, t.official, s.season_id,
+			1 + (SELECT count(*) FROM mk8.tournament_scores x
+				WHERE x.tournament_id = s.tournament_id AND x.season_id = s.season_id
+				AND (x.score > s.score OR (x.score = s.score AND x.last_update < s.last_update))),
+			s.score, s.team_id, s.last_update
+		FROM mk8.tournament_scores s
+		JOIN mk8.tournaments t ON t.id = s.tournament_id
+		WHERE s.pid = $1::numeric
+		ORDER BY s.last_update DESC, t.id DESC
+		LIMIT $2 OFFSET $3`, pid, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []apiPlayerTournament
+	for rows.Next() {
+		var it apiPlayerTournament
+		var id int64
+		if err := rows.Scan(&id, &it.Name, &it.Official, &it.Season, &it.Rank, &it.Score, &it.Team, &it.Updated); err != nil {
+			return nil, 0, err
+		}
+		it.ID = uint32(id)
+		out = append(out, it)
+	}
+	return out, total, rows.Err()
+}
+
+func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit, offset int, player string) (apiTournament, error) {
 	t, err := scanAPITournament(p.db.QueryRowContext(ctx, `SELECT `+apiTournamentColumns+` FROM mk8.tournaments WHERE id = $1`, int64(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return t, errAPINotFound
@@ -815,18 +896,21 @@ func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit i
 		return t, err
 	}
 	t.CurrentSeason = t.Season
-	if season == 0 {
+	explicitSeason := season != 0
+	if !explicitSeason {
 		season = t.Season
-	} else {
-		var n int64
-		if err := p.db.QueryRowContext(ctx, `SELECT count(*) FROM mk8.tournament_scores WHERE tournament_id = $1 AND season_id = $2`, int64(id), season).Scan(&n); err != nil {
-			return t, err
-		}
-		t.Participants = n
+	}
+	var totalScores int
+	if err := p.db.QueryRowContext(ctx, `SELECT count(*) FROM mk8.tournament_scores WHERE tournament_id = $1 AND season_id = $2`, int64(id), season).Scan(&totalScores); err != nil {
+		return t, err
+	}
+	t.TotalScores = totalScores
+	if explicitSeason {
+		t.Participants = int64(totalScores)
 	}
 	p.loadTeamScores(ctx, &t, season)
 	rows, err := p.db.QueryContext(ctx, `SELECT pid, score, team_id, last_update FROM mk8.tournament_scores
-		WHERE tournament_id = $1 AND season_id = $2 ORDER BY score DESC, last_update ASC LIMIT $3`, int64(id), season, limit)
+		WHERE tournament_id = $1 AND season_id = $2 ORDER BY score DESC, last_update ASC LIMIT $3 OFFSET $4`, int64(id), season, limit, offset)
 	if err != nil {
 		return t, err
 	}
@@ -836,11 +920,35 @@ func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit i
 		if err := rows.Scan(&s.Player, &s.Score, &s.Team, &s.Updated); err != nil {
 			return t, err
 		}
-		s.Rank = len(t.Scores) + 1
+		s.Rank = offset + len(t.Scores) + 1
 		t.Scores = append(t.Scores, s)
+		if player != "" && s.Player == player {
+			cp := s
+			t.MyScore = &cp
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return t, err
+	}
+	rows.Close()
+	if player != "" && t.MyScore == nil {
+		var ms apiScore
+		err := p.db.QueryRowContext(ctx, `SELECT s.pid, s.score, s.team_id, s.last_update,
+			1 + (SELECT count(*) FROM mk8.tournament_scores x
+				WHERE x.tournament_id = s.tournament_id AND x.season_id = s.season_id
+				AND (x.score > s.score OR (x.score = s.score AND x.last_update < s.last_update)))
+			FROM mk8.tournament_scores s
+			WHERE s.tournament_id = $1 AND s.season_id = $2 AND s.pid = $3::numeric`, int64(id), season, player).
+			Scan(&ms.Player, &ms.Score, &ms.Team, &ms.Updated, &ms.Rank)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return t, err
+		}
+		if err == nil {
+			t.MyScore = &ms
+		}
 	}
 	t.Season = season
-	return t, rows.Err()
+	return t, nil
 }
 
 // startAPI serves the read API on MK8_API_ADDR (unset = off). Object bodies come from the same

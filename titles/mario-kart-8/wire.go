@@ -458,19 +458,16 @@ func encodeTournamentMetadata(m tournamentMetadata) []byte {
 		blob = append(blob, data...)
 	}
 	chunk(0, []byte{m.Revision})
-	chunk(1, u32(m.Version))
 	chunk(2, encStr(m.Name))
-	chunk(3, []byte{m.IconType})
 	chunk(4, encStr(m.Description))
 	chunk(5, u32(m.RepeatType))
 	chunk(6, u32(m.GamesetNum))
-	if m.RedTeam != "" {
-		chunk(7, encStr(m.RedTeam))
-	}
-	if m.BlueTeam != "" {
-		chunk(8, encStr(m.BlueTeam))
-	}
+	chunk(7, encStr(m.RedTeam))
+	chunk(8, encStr(m.BlueTeam))
+	chunk(3, []byte{m.IconType})
 	chunk(9, u32(m.BattleTime))
+	chunk(10, encStr(""))
 	chunk(11, u32(m.UpdateDate))
+	chunk(1, u32(m.Version))
 	return append(blob, 255)
 }
