@@ -215,6 +215,16 @@ func (r *rankingStore) rankings(category uint32, param ranking_types.RankingOrde
 
 // --- competitions (tournament leaderboards), methods 14-16 ---
 
+// adjustedTeamScore computes the team's reported score (sum minus participant count),
+// clamped at zero so a 0-point team cannot underflow uint32 on the wire.
+func adjustedTeamScore(sum, n int64) int64 {
+	adj := sum - n
+	if adj < 0 {
+		adj = 0
+	}
+	return adj
+}
+
 // teamScores is the four-value block the game shows for a team tournament: team 0 score,
 // team 1 score, team 0 participants, team 1 participants. Pretendo's server reported the sum of
 // scores minus the participant count for each team's score; kept for wire compatibility.
@@ -235,7 +245,7 @@ func (s *Server) teamScores(tournamentID uint32, seasonID *uint32) []uint32 {
 		var team int
 		var sum, n int64
 		if rows.Scan(&team, &sum, &n) == nil && (team == 0 || team == 1) {
-			out[team] = uint32(sum - n)
+			out[team] = uint32(adjustedTeamScore(sum, n))
 			out[2+team] = uint32(n)
 		}
 	}

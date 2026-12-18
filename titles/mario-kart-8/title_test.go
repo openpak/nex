@@ -20,16 +20,44 @@ func streams() (*nex.ByteStreamOut, func([]byte) *nex.ByteStreamIn) {
 func TestSimpleSearchObjectRoundTrip(t *testing.T) {
 	out, in := streams()
 	want := simpleSearchObject{ID: 20001, Owner: 1800000005, Attributes: make([]uint32, 20), Metadata: []byte{0x5a, 0x5a, 0xff},
-		CommunityID: 7, CommunityCode: "123456789012", DateTime: dateTimeAttribute{1, 2, 3, 4, 5, 6}, LivelinessRate: 9, LivelinessUpdateTime: 11}
+		CommunityID: 7, CommunityCode: "123456789012", DateTime: dateTimeAttribute{1, 2, 3, 4, 5, 6}}
 	want.Attributes[0] = 1
 	want.write(out)
-	got, err := readSimpleSearchObject(in(out.Bytes()))
+	raw := out.Bytes()
+	// Verify v0 header and that encoding ends right after DateTimeAttribute (no liveliness fields).
+	if len(raw) < 5 || raw[0] != 0 || int(binary.LittleEndian.Uint32(raw[1:5])) != len(raw)-5 {
+		t.Fatalf("unexpected structure header/len: len=%d hdr=%x", len(raw), raw[:min(5, len(raw))])
+	}
+	if gotEnd := binary.LittleEndian.Uint64(raw[len(raw)-8:]); gotEnd != want.DateTime.EndDateTime {
+		t.Fatalf("trailing 8 bytes = %d, want EndDateTime %d", gotEnd, want.DateTime.EndDateTime)
+	}
+	// Append a sentinel byte and confirm readSimpleSearchObject stops immediately after DateTime.
+	s := in(append(append([]byte(nil), raw...), 0xee))
+	got, err := readSimpleSearchObject(s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.ID != want.ID || got.Owner != want.Owner || got.CommunityCode != want.CommunityCode || got.DateTime != want.DateTime ||
-		got.LivelinessRate != 9 || got.LivelinessUpdateTime != 11 || len(got.Attributes) != 20 || got.Attributes[0] != 1 {
+		len(got.Attributes) != 20 || got.Attributes[0] != 1 {
 		t.Fatalf("round trip changed the object: %+v", got)
+	}
+	if b, err := s.ReadUInt8(); err != nil || b != 0xee {
+		t.Fatalf("sentinel byte after SimpleSearchObject: got %#x, err=%v", b, err)
+	}
+}
+
+func TestAdjustedTeamScore(t *testing.T) {
+	cases := [][3]int64{
+		{0, 0, 0},
+		{0, 1, 0},
+		{3, 5, 0},
+		{5, 5, 0},
+		{42, 4, 38},
+	}
+	for _, tc := range cases {
+		if got := adjustedTeamScore(tc[0], tc[1]); got != tc[2] {
+			t.Errorf("adjustedTeamScore(%d, %d) = %d, want %d", tc[0], tc[1], got, tc[2])
+		}
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	nex "github.com/PretendoNetwork/nex-go/v2"
-	"github.com/PretendoNetwork/nex-go/v2/types"
 	common_globals "github.com/PretendoNetwork/nex-protocols-common-go/v2/globals"
 	mm_database "github.com/PretendoNetwork/nex-protocols-common-go/v2/matchmake-extension/database"
 	mk8ext "github.com/PretendoNetwork/nex-protocols-go/v2/matchmake-extension/mario-kart-8"
@@ -188,7 +187,6 @@ func scanTournament(row interface{ Scan(...any) error }) (simpleSearchObject, er
 	for i, v := range attrs {
 		o.Attributes[i] = uint32(v)
 	}
-	o.LivelinessUpdateTime = uint64(types.DateTime(0).Now())
 	return o, nil
 }
 
@@ -233,7 +231,7 @@ func (s *Server) deleteTournament(in *nex.ByteStreamIn, conn *nex.PRUDPConnectio
 	return s.tournaments.delete(id, uint64(conn.PID()))
 }
 
-// create stores a tournament owned by owner. The owner, id and liveliness the client put in the
+// create stores a tournament owned by owner. The owner and id the client put in the
 // object are ignored: the owner is the authenticated connection.
 func (t *tournamentStore) create(owner uint64, o simpleSearchObject) (uint32, *nex.Error) {
 	if nexErr := verifyTournament(o); nexErr != nil {

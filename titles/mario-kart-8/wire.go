@@ -12,9 +12,10 @@ import (
 	"github.com/PretendoNetwork/nex-protocols-go/v2/globals"
 )
 
-// The Mario Kart 8 structures below follow the layouts NintendoClients records for the title
-// (nintendo/nex/matchmaking_mk8d.py, ranking_mk8d.py), which are taken from captures. The Go
-// protocol library's types for them are placeholders, so they are read and written here.
+// The Mario Kart 8 structures below follow the layouts NintendoClients records for the title:
+// matchmaking_mk8.proto for SimpleSearchObject (MK8 Wii U runs NEX 3.5.16, where the struct ends
+// at DateTimeAttribute and has no liveliness fields) and ranking_mk8d.py for competition rankings.
+// They are read and written here directly.
 
 // rawHandler answers one RMC method from its parameters; what it writes to out is the response.
 type rawHandler func(in *nex.ByteStreamIn, conn *nex.PRUDPConnection, out *nex.ByteStreamOut) *nex.Error
@@ -132,15 +133,13 @@ type dateTimeAttribute struct {
 }
 
 type simpleSearchObject struct {
-	ID                   uint32
-	Owner                uint64
-	Attributes           []uint32
-	Metadata             []byte
-	CommunityID          uint32
-	CommunityCode        string
-	DateTime             dateTimeAttribute
-	LivelinessRate       uint32
-	LivelinessUpdateTime uint64
+	ID            uint32
+	Owner         uint64
+	Attributes    []uint32
+	Metadata      []byte
+	CommunityID   uint32
+	CommunityCode string
+	DateTime      dateTimeAttribute
 }
 
 func readDateTimeAttribute(in *nex.ByteStreamIn) (a dateTimeAttribute, err error) {
@@ -199,13 +198,7 @@ func readSimpleSearchObject(in *nex.ByteStreamIn) (o simpleSearchObject, err err
 		if o.CommunityCode, e = readString(in); e != nil {
 			return e
 		}
-		if o.DateTime, e = readDateTimeAttribute(in); e != nil {
-			return e
-		}
-		if o.LivelinessRate, e = readU32(in); e != nil {
-			return e
-		}
-		o.LivelinessUpdateTime, e = readDateTime(in)
+		o.DateTime, e = readDateTimeAttribute(in)
 		return e
 	})
 	return
@@ -220,8 +213,6 @@ func (o simpleSearchObject) write(out *nex.ByteStreamOut) {
 		b.WriteUInt32LE(o.CommunityID)
 		writeString(b, o.CommunityCode)
 		o.DateTime.write(b)
-		b.WriteUInt32LE(o.LivelinessRate)
-		writeDateTime(b, o.LivelinessUpdateTime)
 	})
 }
 

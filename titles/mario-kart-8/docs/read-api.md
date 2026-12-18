@@ -18,7 +18,7 @@ Configuration: `MK8_API_ADDR` (listen address; unset = off), `MK8_MKTV_DATA_TYPE
 
 ## What is a fact and what is inferred
 
-Facts (NintendoClients by Kinnay, MIT: `ranking_mk8d.py`, `matchmaking_mk8d.py`): rankings are the Ranking protocol with the category as the course and ascending scores; time-trial scores are milliseconds; tournaments are `SimpleSearchObject` rows with competition leaderboards (higher score first).
+Facts (NintendoClients by Kinnay, MIT: `ranking_mk8d.py`, `matchmaking_mk8.proto`): rankings are the Ranking protocol with the category as the course and ascending scores; time-trial scores are milliseconds; tournaments are `SimpleSearchObject` rows with competition leaderboards (higher score first).
 
 Inferred, because no retail console has uploaded to this server yet (the production DataStore holds no objects): a ghost is a DataStore object with a persistence slot (key scheme `ghosts/<pid>/<slot>.bin`) whose `data_type` is the course; a highlight is a public finished object with no persistence slot that refers to no other object (`MK8_MKTV_DATA_TYPE` narrows it to one `data_type` once it is known); a thumbnail is an object whose `refer_data_id` is the highlight. Every object carries its raw `data_type`, `tags` and metadata size so the site can be corrected without a server change.
 

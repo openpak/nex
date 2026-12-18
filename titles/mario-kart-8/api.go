@@ -7,7 +7,7 @@ package mk8wiiu
 // Shapes the game defines (and so are facts, not choices):
 //   - rankings are the standard Ranking protocol, category = course, score ascending, time
 //     trial scores in milliseconds (ranking_mk8d.py, NintendoClients, MIT);
-//   - tournaments are SimpleSearchObject rows (matchmaking_mk8d.py, NintendoClients, MIT) and
+//   - tournaments are SimpleSearchObject rows (matchmaking_mk8.proto, NintendoClients, MIT) and
 //     their leaderboards are the competition methods, higher score first.
 //
 // Shapes this server infers (no real upload has been seen yet, see the title README):
@@ -753,7 +753,7 @@ func (p *pgAPI) loadTeamScores(ctx context.Context, t *apiTournament, season int
 		var team int
 		var sum, n int64
 		if rows.Scan(&team, &sum, &n) == nil && (team == 0 || team == 1) {
-			ts[team] = sum - n
+			ts[team] = adjustedTeamScore(sum, n)
 			ts[2+team] = n
 		}
 	}

@@ -21,7 +21,8 @@ which follows NintendoClients' wiki (MIT) and was written from the wire layouts.
   matchmaking manager, friend lists from nn-friends.
 - **Tournaments** (MatchmakeExtension 36–41, `SimpleSearchObject`): create, update, delete,
   search by conditions, search by ids, join with a participant count. Wire layouts follow
-  NintendoClients' `matchmaking_mk8d.py`; the Go library's types for these are placeholders.
+  NintendoClients' `matchmaking_mk8.proto` (no liveliness fields in MK8 Wii U's NEX 3.5.16);
+  they are read and written directly in `wire.go`.
   Tournament metadata (the game's `0x5a5a` chunk blob) is parsed for validation and the name.
   Only the creator (the authenticated connection, never the PID in the object) may update or
   delete; the owner check is part of the SQL write. Validated: 20 attributes within their sets,
