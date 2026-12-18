@@ -900,6 +900,7 @@ func (p *pgAPI) PlayerTournaments(ctx context.Context, pid string, limit, offset
 			return nil, 0, err
 		}
 		it.ID = uint32(id)
+		it.Score = adjustedTeamScore(it.Score, 1)
 		out = append(out, it)
 	}
 	return out, total, rows.Err()
@@ -938,6 +939,7 @@ func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit, 
 		if err := rows.Scan(&s.Player, &s.Score, &s.Team, &s.Updated); err != nil {
 			return t, err
 		}
+		s.Score = adjustedTeamScore(s.Score, 1)
 		s.Rank = offset + len(t.Scores) + 1
 		t.Scores = append(t.Scores, s)
 		if player != "" && s.Player == player {
@@ -962,6 +964,7 @@ func (p *pgAPI) Tournament(ctx context.Context, id uint32, season int64, limit, 
 			return t, err
 		}
 		if err == nil {
+			ms.Score = adjustedTeamScore(ms.Score, 1)
 			t.MyScore = &ms
 		}
 	}

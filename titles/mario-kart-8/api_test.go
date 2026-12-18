@@ -325,7 +325,7 @@ func TestPostgresAPI(t *testing.T) {
 		t.Fatalf("tournaments: %+v %v", tl, err)
 	}
 	tt, err := p.Tournament(ctx, tl[0].ID, 0, 10, 0, "")
-	if err != nil || len(tt.Scores) != 2 || tt.TotalScores != 2 || tt.Scores[0].Score != 30 || tt.Scores[0].Rank != 1 || tt.CurrentSeason != 1 {
+	if err != nil || len(tt.Scores) != 2 || tt.TotalScores != 2 || tt.Scores[0].Score != 29 || tt.Scores[0].Rank != 1 || tt.CurrentSeason != 1 {
 		t.Fatalf("tournament: %+v %v", tt, err)
 	}
 	if _, err := p.Tournament(ctx, 1, 0, 10, 0, ""); !errors.Is(err, errAPINotFound) {
@@ -682,7 +682,7 @@ func TestTournamentDetailPaginationAndMyScore(t *testing.T) {
 	if lastLimit != 2 || lastOffset != 10 || got.TotalScores != 25 || len(got.Scores) != 2 || got.Scores[0].Rank != 11 || got.Scores[1].Rank != 12 {
 		t.Fatalf("pagination mismatch: %+v", got)
 	}
-	if got.MyScore == nil || got.MyScore.Player != "1800000002" || got.MyScore.Rank != 12 || got.MyScore.Score != 40 || myScoreQueries != 0 {
+	if got.MyScore == nil || got.MyScore.Player != "1800000002" || got.MyScore.Rank != 12 || got.MyScore.Score != 39 || myScoreQueries != 0 {
 		t.Fatalf("in-page my_score mismatch: %+v queries=%d", got.MyScore, myScoreQueries)
 	}
 
@@ -692,7 +692,7 @@ func TestTournamentDetailPaginationAndMyScore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("off-page player: %v", err)
 	}
-	if got.MyScore == nil || got.MyScore.Player != "1800000099" || got.MyScore.Rank != 19 || got.MyScore.Score != 12 || myScoreQueries != 1 {
+	if got.MyScore == nil || got.MyScore.Player != "1800000099" || got.MyScore.Rank != 19 || got.MyScore.Score != 11 || myScoreQueries != 1 {
 		t.Fatalf("off-page my_score mismatch: %+v queries=%d", got.MyScore, myScoreQueries)
 	}
 
@@ -744,12 +744,12 @@ func TestPlayerTournaments(t *testing.T) {
 	if err != nil || total != 2 || len(items) != 1 {
 		t.Fatalf("PlayerTournaments: items=%+v total=%d err=%v", items, total, err)
 	}
-	want := apiPlayerTournament{ID: 900001, Name: "Weekend Cup", Official: true, Season: 3, Rank: 4, Score: 88, Team: 1, Updated: now}
+	want := apiPlayerTournament{ID: 900001, Name: "Weekend Cup", Official: true, Season: 3, Rank: 4, Score: 87, Team: 1, Updated: now}
 	if items[0] != want {
 		t.Fatalf("got %+v, want %+v", items[0], want)
 	}
 	b, _ := json.Marshal(items[0])
-	for _, key := range []string{`"id":900001`, `"name":"Weekend Cup"`, `"official":true`, `"season":3`, `"rank":4`, `"score":88`, `"team":1`, `"updated":`} {
+	for _, key := range []string{`"id":900001`, `"name":"Weekend Cup"`, `"official":true`, `"season":3`, `"rank":4`, `"score":87`, `"team":1`, `"updated":`} {
 		if !strings.Contains(string(b), key) {
 			t.Errorf("missing %s in %s", key, b)
 		}
