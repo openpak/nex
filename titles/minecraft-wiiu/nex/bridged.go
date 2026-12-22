@@ -95,7 +95,9 @@ func bridgedPut(w http.ResponseWriter, r *http.Request) {
 	err = globals.Postgres.QueryRow(`SELECT id FROM matchmaking.gatherings WHERE description = $1 ORDER BY id DESC LIMIT 1`, bridgeMarker+q.Game).Scan(&gid)
 	switch {
 	case err == nil:
-		if _, err = globals.Postgres.Exec(`UPDATE matchmaking.gatherings SET max_participants = $2, owner_pid = $3, host_pid = $3, registered = true WHERE id = $1`,
+		// DELETE empties participants. Restore the host before the next
+		// 3001 recap, without dropping guests during a live refresh.
+		if _, err = globals.Postgres.Exec(refreshBridged,
 			gid, q.MaxParticipants, int64(q.HostPID)); err == nil {
 			_, err = globals.Postgres.Exec(`UPDATE matchmaking.matchmake_sessions SET application_buffer = $2, open_participation = $3 WHERE id = $1`, gid, buf, q.Open)
 		}
@@ -109,6 +111,13 @@ func bridgedPut(w http.ResponseWriter, r *http.Request) {
 	}
 	json.NewEncoder(w).Encode(map[string]any{"gathering": gid})
 }
+
+const refreshBridged = `UPDATE matchmaking.gatherings SET max_participants = $2,
+ participants = CASE
+ WHEN NOT registered OR host_pid IS DISTINCT FROM $3 THEN ARRAY[$3::numeric]
+ WHEN $3::numeric = ANY(participants) THEN participants
+ ELSE array_prepend($3::numeric, participants) END,
+ owner_pid = $3, host_pid = $3, registered = true WHERE id = $1`
 
 // createBridged writes the rows of a new bridged gathering in the shape of the real host's gathering of the 2026-11-07 capture (ensureWorld):
 // game mode 15, participation policy 95, flags 2560; the host is its only participant.

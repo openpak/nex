@@ -27,3 +27,9 @@ Consoles reach it through nn-account: the title's row in nn-account's `servers` 
 container's host and the block's `+0` port.
 
 **Registration (2026-10-27):** rows prepared in [`servers/nex/registration.sql`](../../registration.sql) section A, block 22430 (low-32 derivation; USA 00050000101D9D00, EUR 00050000101D7500, JPN 00050000101DBE00 from Kinnay's title database; USA id confirmed in Kinnay's NEX list; Story Mode is a separate title, not covered). Applies with the next deployment pass (container needs NEX_PORT_BASE=22430); not console-verified.
+
+Refreshing a live bridged listing preserves guests and keeps the host in
+the participant array exactly once. Reopening a withdrawn listing restores
+the host as its first participant. The Wii U client expects a 3001 recap
+for the host before station setup. Without it, traversal can succeed and
+the client can still return 118-0502.
